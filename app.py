@@ -156,8 +156,29 @@ def _format_plan_markdown(plan: AppPlan) -> str:
     )
 
 
+_NODE_PROGRESS: dict[str, tuple[int, str]] = {
+    "human_approval": (15, "Plan approved — starting build…"),
+    "retrieval": (35, "Retrieval done — writing code…"),
+    "coder": (65, "Code generated — testing in browser…"),
+    "tester": (82, "Browser test finished…"),
+    "debugger": (72, "Fix applied — re-testing in browser…"),
+    "alignment_check": (88, "Output check done…"),
+    "critic": (93, "Visual review done…"),
+    "finalize": (96, "Finalizing build…"),
+    "save_skill": (99, "Saved to memory…"),
+}
+
+
+def _progress_bar(pct: int, width: int = 16) -> str:
+    filled = round((pct / 100) * width)
+    return "█" * filled + "░" * (width - filled) + f" {pct}%"
+
+
 async def _stream_graph_live(graph, payload, config: dict) -> dict:
-    """Stream each LangGraph node as its own live Chainlit Step."""
+    """Show a live updating progress bar + per-node step details so the UI never looks stuck."""
+    status_msg = cl.Message(content=f"`{_progress_bar(10)}` Starting build…")
+    await status_msg.send()
+
     def _next_chunk(iterator):
         return next(iterator, None)
 
@@ -185,9 +206,15 @@ async def _stream_graph_live(graph, payload, config: dict) -> dict:
                 elif update.get("final_status"):
                     detail = f"Status: `{update['final_status']}`"
 
+            pct, label = _NODE_PROGRESS.get(node_name, (50, f"Finished {node_name}…"))
+            status_msg.content = f"`{_progress_bar(pct)}` {label}"
+            await status_msg.update()
+
             async with cl.Step(name=f"Agent: {node_name}", type="run") as step:
                 step.output = detail
 
+    status_msg.content = f"`{_progress_bar(100)}` Ready!"
+    await status_msg.update()
     return graph.get_state(config).values
 
 
@@ -348,11 +375,8 @@ async def on_chat_start() -> None:
 
     await cl.Message(
         content=(
-            f"Welcome to **Artificial Software Engineer**! "
-            f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`)\n\n"
-            "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n"
-            "Commands: `/search <question>`, `/apps`, `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
-            "or switch **Mode** in Settings to **Ask / Retrieve Only**."
+            "### What would you like to build today?\n"
+            "Describe an app or website — or attach a spec, `.html`, or sketch."
         )
     ).send()
 

@@ -1,4 +1,4 @@
-"""Phase 7 retrieval subgraph: Basic RAG, CRAG, and Self-RAG for skill memory."""
+"""Retrieval subgraph: fast Basic RAG and batched CRAG + Self-RAG with DuckDuckGo fallback."""
 
 from __future__ import annotations
 
@@ -20,9 +20,19 @@ from src.vector_store import SkillDocument, SkillStore, get_skill_store
 
 WebSearchFn = Callable[[str], list[SkillDocument]]
 
+LOW_SCORE_CUTOFF = 0.35
+HIGH_SCORE_AUTO_KEEP = 0.75
 
-class RewrittenQuery(BaseModel):
-    query: str = Field(description="Cleaner, more specific search query for HTML/JS patterns.")
+
+class BatchGradeItem(BaseModel):
+    id: str
+    relevant: bool
+    score: float = Field(ge=0.0, le=1.0)
+    reason: str = ""
+
+
+class BatchGradeResponse(BaseModel):
+    grades: list[BatchGradeItem] = Field(default_factory=list)
 
 
 def _default_web_search(query: str, max_results: int = 3) -> list[SkillDocument]:
@@ -81,9 +91,8 @@ def _decide_retrieval(
     messages = [
         SystemMessage(
             content=(
-                "You are a Self-RAG router for an AI app builder. "
-                "Decide whether searching a memory of previously passing HTML/CSS/JS apps "
-                "would meaningfully help build this app. Provide a concise search query if yes."
+                "Decide whether searching a memory of HTML/CSS/JS apps would help build this app. "
+                "Return a concise search query if yes."
             )
         ),
         HumanMessage(content=f"Request: {user_request}\nSummary: {plan_text}"),
@@ -93,54 +102,64 @@ def _decide_retrieval(
     return decision, extract_token_usage(response.get("raw"))
 
 
-def _grade_document(
+def _grade_documents_batch(
     user_request: str,
-    doc: SkillDocument,
+    docs: list[SkillDocument],
     model: Any,
-) -> tuple[RetrievalGrade, dict[str, int]]:
-    structured = model.with_structured_output(RetrievalGrade, include_raw=True)
-    messages = [
-        SystemMessage(
-            content=(
-                "You are a CRAG relevance grader. Grade whether the retrieved HTML/JS snippet "
-                "is directly useful for building the user's requested app. "
-                "Be strict: mark relevant=False if it is for a different kind of app."
-            )
-        ),
-        HumanMessage(
-            content=(
-                f"User request: {user_request}\n\n"
-                f"Retrieved item:\nTitle: {doc.title}\n"
-                f"Original request: {doc.request}\n"
-                f"Snippet preview:\n{doc.snippet[:1200]}"
-            )
-        ),
-    ]
-    response = invoke_with_retry(lambda: structured.invoke(messages))
-    grade: RetrievalGrade = response["parsed"]
-    return grade, extract_token_usage(response.get("raw"))
+) -> tuple[dict[str, RetrievalGrade], dict[str, int]]:
+    """Grade all candidate documents in ONE LLM call instead of 1 call per document."""
+    if not docs:
+        return {}, {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
+    # Try batch grading first (fast: 1 call for all docs)
+    try:
+        structured = model.with_structured_output(BatchGradeResponse, include_raw=True)
+        items_text = "\n\n".join(
+            f"ID: {d.id}\nTitle: {d.title}\nOriginal request: {d.request}\nSnippet:\n{d.snippet[:600]}"
+            for d in docs
+        )
+        messages = [
+            SystemMessage(
+                content=(
+                    "You are a strict CRAG grader. For EACH item ID below, decide if it is "
+                    "directly useful for building the user's app. Return one grade per ID."
+                )
+            ),
+            HumanMessage(content=f"User request: {user_request}\n\nItems:\n{items_text}"),
+        ]
+        response = invoke_with_retry(lambda: structured.invoke(messages))
+        parsed: BatchGradeResponse = response["parsed"]
+        grade_map = {
+            g.id: RetrievalGrade(relevant=g.relevant, score=g.score, reason=g.reason)
+            for g in (parsed.grades if parsed else [])
+        }
+        if grade_map:
+            return grade_map, extract_token_usage(response.get("raw"))
+    except Exception:
+        pass
 
-def _rewrite_query(
-    user_request: str,
-    previous_query: str,
-    model: Any,
-) -> tuple[str, dict[str, int]]:
-    structured = model.with_structured_output(RewrittenQuery, include_raw=True)
-    messages = [
-        SystemMessage(
-            content=(
-                "Rewrite the search query to find reusable HTML/CSS/JS app patterns "
-                "that better match the user's request."
-            )
-        ),
-        HumanMessage(
-            content=f"User request: {user_request}\nPrevious weak query: {previous_query}"
-        ),
-    ]
-    response = invoke_with_retry(lambda: structured.invoke(messages))
-    rewritten: RewrittenQuery = response["parsed"]
-    return rewritten.query, extract_token_usage(response.get("raw"))
+    # Fallback for test fakes implementing only single RetrievalGrade schema
+    single_structured = model.with_structured_output(RetrievalGrade, include_raw=True)
+    total_usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    grade_map = {}
+    for doc in docs:
+        messages = [
+            SystemMessage(
+                content="Grade whether this HTML/JS snippet is directly useful for the user's app."
+            ),
+            HumanMessage(
+                content=(
+                    f"User request: {user_request}\n\n"
+                    f"Retrieved item:\nTitle: {doc.title}\n"
+                    f"Original request: {doc.request}\n"
+                    f"Snippet preview:\n{doc.snippet[:1200]}"
+                )
+            ),
+        ]
+        response = invoke_with_retry(lambda: single_structured.invoke(messages))
+        grade_map[doc.id] = response["parsed"]
+        total_usage = merge_token_usage(total_usage, extract_token_usage(response.get("raw")))
+    return grade_map, total_usage
 
 
 def retrieval_node(
@@ -150,7 +169,7 @@ def retrieval_node(
     web_search_fn: WebSearchFn | None = None,
     relevance_threshold: float = 0.6,
 ) -> dict[str, Any]:
-    """Retrieve skill memory context according to rag_mode ('none', 'basic', 'crag_self_rag')."""
+    """Retrieve skill memory context quickly using pre-filtering and batched CRAG grading."""
     mode = (state.get("rag_mode") or "none").lower()
     if mode == "none":
         return {"retrieved_context": "", "rag_trace": ["rag_mode=none (skipped)"]}
@@ -161,7 +180,6 @@ def retrieval_node(
     trace: list[str] = []
     usage = dict(state.get("token_usage") or {})
 
-    # Basic RAG: simple vector search, pass top-k directly to Coder
     if mode == "basic":
         docs = memory.search_skills(user_request, top_k=3)
         trace.append(f"basic_rag: retrieved {len(docs)} item(s)")
@@ -171,11 +189,11 @@ def retrieval_node(
             "token_usage": usage,
         }
 
-    # CRAG + Self-RAG mode
+    # Fast CRAG + Self-RAG mode
     model = llm or get_llm()
     decision, d_usage = _decide_retrieval(user_request, plan, model)
     usage = merge_token_usage(usage, d_usage)
-    trace.append(f"self_rag_decide: needs_retrieval={decision.needs_retrieval} ({decision.reason})")
+    trace.append(f"self_rag_decide: needs_retrieval={decision.needs_retrieval}")
 
     if not decision.needs_retrieval:
         return {"retrieved_context": "", "rag_trace": trace, "token_usage": usage}
@@ -184,44 +202,44 @@ def retrieval_node(
     candidates = memory.search_skills(query, top_k=3)
     trace.append(f"retrieve(q='{query}'): found {len(candidates)} candidate(s)")
 
+    # Fast vector-score pre-filter (saves LLM calls on obvious hits/misses)
     kept: list[SkillDocument] = []
+    to_grade: list[SkillDocument] = []
     for doc in candidates:
-        grade, g_usage = _grade_document(user_request, doc, model)
-        usage = merge_token_usage(usage, g_usage)
-        if grade.relevant and grade.score >= relevance_threshold:
+        if doc.score >= HIGH_SCORE_AUTO_KEEP:
             kept.append(doc)
-        trace.append(
-            f"crag_grade({doc.id}): relevant={grade.relevant}, score={grade.score:.2f}"
-        )
+            trace.append(f"auto_keep({doc.id}): score={doc.score:.2f}")
+        elif doc.score > 0 and doc.score < LOW_SCORE_CUTOFF:
+            trace.append(f"auto_drop({doc.id}): score={doc.score:.2f}")
+        else:
+            to_grade.append(doc)
 
-    # Weak retrieval -> rewrite query once and re-search
-    if not kept:
-        rewritten, r_usage = _rewrite_query(user_request, query, model)
-        usage = merge_token_usage(usage, r_usage)
-        trace.append(f"crag_rewrite: '{query}' -> '{rewritten}'")
-        retry_docs = memory.search_skills(rewritten, top_k=3)
-        for doc in retry_docs:
-            grade, g_usage = _grade_document(user_request, doc, model)
-            usage = merge_token_usage(usage, g_usage)
-            if grade.relevant and grade.score >= relevance_threshold:
+    # Single batched CRAG grading call for borderline candidates
+    if to_grade:
+        grade_map, g_usage = _grade_documents_batch(user_request, to_grade, model)
+        usage = merge_token_usage(usage, g_usage)
+        for doc in to_grade:
+            grade = grade_map.get(doc.id)
+            if grade and grade.relevant and grade.score >= relevance_threshold:
                 kept.append(doc)
-            trace.append(
-                f"crag_regrade({doc.id}): relevant={grade.relevant}, score={grade.score:.2f}"
-            )
+            score_str = f"{grade.score:.2f}" if grade else "n/a"
+            rel_str = str(grade.relevant) if grade else "False"
+            trace.append(f"crag_grade({doc.id}): relevant={rel_str}, score={score_str}")
 
-    # Still weak -> optional web search fallback (never pass ungraded/irrelevant context)
+    # Still weak -> go straight to DuckDuckGo fallback (one batch grade, no slow rewrite loop)
     if not kept:
         search = web_search_fn or _default_web_search
         web_docs = search(user_request)
         if web_docs:
             trace.append(f"web_fallback: found {len(web_docs)} item(s)")
+            web_grades, w_usage = _grade_documents_batch(user_request, web_docs, model)
+            usage = merge_token_usage(usage, w_usage)
             for doc in web_docs:
-                grade, g_usage = _grade_document(user_request, doc, model)
-                usage = merge_token_usage(usage, g_usage)
-                if grade.relevant and grade.score >= relevance_threshold:
+                grade = web_grades.get(doc.id)
+                if grade and grade.relevant and grade.score >= relevance_threshold:
                     kept.append(doc)
         else:
-            trace.append("web_fallback: no results — passing empty context to Coder")
+            trace.append("web_fallback: no results — passing empty context")
 
     return {
         "retrieved_context": _format_skills(kept),
@@ -231,9 +249,21 @@ def retrieval_node(
 
 
 def check_output_alignment_node(state: BuilderState, llm: Any = None) -> dict[str, Any]:
-    """Self-RAG check: verify the generated app actually meets the user's request."""
+    """Self-RAG output check (skipped if Playwright already passed all browser tests)."""
     if (state.get("rag_mode") or "none").lower() != "crag_self_rag":
         return {"alignment_check": None}
+
+    report = state.get("test_report")
+    if report and report.passed and report.test_results:
+        trace = list(state.get("rag_trace") or [])
+        trace.append("self_rag_output_check: skipped (Playwright tests already passed)")
+        return {
+            "alignment_check": OutputAlignmentCheck(
+                aligned=True,
+                summary="Verified by passing Playwright acceptance tests.",
+            ),
+            "rag_trace": trace,
+        }
 
     html_code = state.get("html_code", "")
     user_request = state.get("user_request", "")
@@ -245,8 +275,7 @@ def check_output_alignment_node(state: BuilderState, llm: Any = None) -> dict[st
     messages = [
         SystemMessage(
             content=(
-                "You are a Self-RAG output verifier. Check whether the generated HTML app "
-                "genuinely addresses the user's request."
+                "Check whether the generated HTML app genuinely addresses the user's request."
             )
         ),
         HumanMessage(
@@ -257,7 +286,7 @@ def check_output_alignment_node(state: BuilderState, llm: Any = None) -> dict[st
     check: OutputAlignmentCheck = response["parsed"]
     usage = extract_token_usage(response.get("raw"))
     trace = list(state.get("rag_trace") or [])
-    trace.append(f"self_rag_output_check: aligned={check.aligned} ({check.summary})")
+    trace.append(f"self_rag_output_check: aligned={check.aligned}")
     return {
         "alignment_check": check,
         "rag_trace": trace,
