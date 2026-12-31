@@ -358,3 +358,8 @@ def test_version_history_restore_and_resumable_eval(tmp_path: Path):
     # Re-running skips already completed IDs
     summary2 = summarize_results(eval_dir / "smoke.jsonl")
     assert summary2["total"] == 2
+
+    from evals.compare import build_markdown_table
+    table = build_markdown_table(eval_dir)
+    assert "| `smoke` |" in table
+    assert "100.0%" in table

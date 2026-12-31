@@ -1,4 +1,4 @@
-"""Phase 5 FastMCP server exposing build_app, check_status, edit_app, and get_preview."""
+"""FastMCP server exposing build_app, check_status, edit_app, get_preview, list_apps, and restore_version."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from src.checkpoints import get_checkpointer
+from src.checkpoints import get_checkpointer, restore_version as _restore_checkpoint_version
 from src.config import JOBS_DIR, get_max_debug_attempts, get_rag_mode, is_critic_enabled
 from src.graph import build_edit_graph, build_graph, resume_approval
 
@@ -76,6 +76,41 @@ def _run_build_job(job_id: str, prompt: str, rag_mode: str, enable_critic: bool)
                 "screenshot_path": report.screenshot_path if report else "",
                 "test_summary": report.summary if report else "",
                 "debug_attempts": int(result.get("debug_attempts") or 0),
+                "version": int(result.get("version") or 1),
+                "token_usage": result.get("token_usage") or {},
+            },
+        )
+    except Exception as exc:
+        _update_job(job_id, {"status": "failed", "error": str(exc)})
+
+
+def _run_edit_job(job_id: str, edit_request: str) -> None:
+    try:
+        checkpointer = get_checkpointer(persistent=True)
+        graph = build_graph(checkpointer=checkpointer, enable_testing=True)
+        edit_graph = build_edit_graph(checkpointer=checkpointer)
+        config = {"configurable": {"thread_id": job_id}}
+
+        state = graph.get_state(config)
+        if not state or not state.values:
+            _update_job(job_id, {"status": "failed", "error": "No checkpoint found for job_id."})
+            return
+
+        _update_job(job_id, {"status": "editing", "last_edit_request": edit_request})
+        current = dict(state.values)
+        current["edit_request"] = edit_request
+        current["debug_attempts"] = 0
+        result = edit_graph.invoke(current, config=config)
+        report = result.get("test_report")
+        _update_job(
+            job_id,
+            {
+                "status": "completed",
+                "final_status": result.get("final_status") or "done",
+                "output_path": result.get("output_path", ""),
+                "screenshot_path": report.screenshot_path if report else "",
+                "test_summary": report.summary if report else "",
+                "version": int(result.get("version") or 0),
                 "token_usage": result.get("token_usage") or {},
             },
         )
@@ -101,18 +136,17 @@ def build_app(
     critic = is_critic_enabled() if enable_critic is None else enable_critic
 
     _update_job(job_id, {"job_id": job_id, "prompt": prompt, "status": "queued"})
-    thread = threading.Thread(
+    threading.Thread(
         target=_run_build_job,
         args=(job_id, prompt, mode, critic),
         daemon=True,
-    )
-    thread.start()
+    ).start()
     return {"job_id": job_id, "status": "queued"}
 
 
 @mcp.tool
 def check_status(job_id: str) -> dict[str, Any]:
-    """Check the current status, test summary, and output path for a build job.
+    """Check the current status, test summary, and output path for a build/edit job.
 
     Args:
         job_id: The job ID returned by build_app.
@@ -127,38 +161,24 @@ def check_status(job_id: str) -> dict[str, Any]:
 
 
 @mcp.tool
-def edit_app(job_id: str, edit_request: str) -> dict[str, Any]:
-    """Apply a chat edit to an existing app using its saved LangGraph checkpoint.
+def edit_app(job_id: str, edit_request: str) -> dict[str, str]:
+    """Start a non-blocking chat edit on an existing app using its saved checkpoint.
 
     Args:
         job_id: The job ID of an already-built app.
         edit_request: Description of the change to apply.
     """
-    checkpointer = get_checkpointer(persistent=True)
-    graph = build_graph(checkpointer=checkpointer, enable_testing=True)
-    edit_graph = build_edit_graph(checkpointer=checkpointer)
-    config = {"configurable": {"thread_id": job_id}}
+    info = check_status(job_id)
+    if info.get("status") == "not_found":
+        return {"job_id": job_id, "status": "not_found"}
 
-    state = graph.get_state(config)
-    if not state or not state.values:
-        return {"job_id": job_id, "status": "not_found", "error": "No checkpoint found for job_id."}
-
-    current = dict(state.values)
-    current["edit_request"] = edit_request
-    current["debug_attempts"] = 0
-    result = edit_graph.invoke(current, config=config)
-    report = result.get("test_report")
-
-    updated = {
-        "status": "completed",
-        "final_status": result.get("final_status") or "done",
-        "output_path": result.get("output_path", ""),
-        "screenshot_path": report.screenshot_path if report else "",
-        "test_summary": report.summary if report else "",
-        "version": int(result.get("version") or 0),
-    }
-    _update_job(job_id, updated)
-    return {"job_id": job_id, **updated}
+    _update_job(job_id, {"status": "queued_edit", "last_edit_request": edit_request})
+    threading.Thread(
+        target=_run_edit_job,
+        args=(job_id, edit_request),
+        daemon=True,
+    ).start()
+    return {"job_id": job_id, "status": "queued_edit"}
 
 
 @mcp.tool
@@ -181,6 +201,53 @@ def get_preview(job_id: str) -> dict[str, Any]:
         "html_length": len(html),
         "html_preview": html[:4000],
     }
+
+
+@mcp.tool
+def list_apps() -> list[dict[str, Any]]:
+    """List all saved MCP app build jobs and their current status."""
+    jobs: list[dict[str, Any]] = []
+    if JOBS_DIR.exists():
+        for job_file in sorted(JOBS_DIR.glob("*.json")):
+            try:
+                jobs.append(json.loads(job_file.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                continue
+    return jobs
+
+
+@mcp.tool
+def restore_version(job_id: str, version: int) -> dict[str, Any]:
+    """Restore an earlier version of a generated app from its LangGraph checkpoint.
+
+    Args:
+        job_id: The job ID of the app.
+        version: Version number to restore.
+    """
+    checkpointer = get_checkpointer(persistent=True)
+    graph = build_graph(checkpointer=checkpointer, enable_testing=True)
+    config = {"configurable": {"thread_id": job_id}}
+    try:
+        restored = _restore_checkpoint_version(graph, config, version)
+        updated = {
+            "status": "completed",
+            "output_path": restored["output_path"],
+            "version": int(restored["version"]),
+        }
+        _update_job(job_id, updated)
+        return {"job_id": job_id, **updated}
+    except Exception as exc:
+        return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+
+@mcp.resource("app://{job_id}/html")
+def get_full_html_resource(job_id: str) -> str:
+    """Return the full, untruncated index.html for a built app."""
+    info = check_status(job_id)
+    output_path = info.get("output_path", "")
+    if not output_path or not Path(output_path).exists():
+        return f"<!-- App not found for job_id={job_id} -->"
+    return Path(output_path).read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":

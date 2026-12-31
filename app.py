@@ -1,37 +1,25 @@
-"""Phase 4 Chainlit UI: live agent progress, app preview, code view, and chat edits."""
+"""Chainlit UI: real-time agent steps, settings panel, app preview, and chat edits."""
 
 from __future__ import annotations
 
+import difflib
 import uuid
 from pathlib import Path
 
 import chainlit as cl
-
+from chainlit.input_widget import Select, Switch
 from langgraph.types import Command
 
 from src.checkpoints import get_checkpointer, list_versions, restore_version
-from src.config import get_max_debug_attempts, get_model_name, get_rag_mode, get_thinking_level, is_critic_enabled
+from src.config import (
+    get_max_debug_attempts,
+    get_model_name,
+    get_rag_mode,
+    get_thinking_level,
+    is_critic_enabled,
+)
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.state import AppPlan
-
-
-def _run_graph_with_steps(graph, payload, config: dict) -> tuple[dict, list[str]]:
-    """Run graph and collect human-readable per-node progress lines."""
-    lines: list[str] = []
-    for chunk in graph.stream(payload, config=config, stream_mode="updates"):
-        for node_name, update in chunk.items():
-            if node_name == "__interrupt__":
-                continue
-            detail = ""
-            if isinstance(update, dict):
-                if update.get("test_report") is not None:
-                    detail = f" — {update['test_report'].summary}"
-                elif update.get("output_path") and node_name in {"coder", "debugger"}:
-                    detail = f" — saved {update['output_path']}"
-                elif update.get("final_status"):
-                    detail = f" — status={update['final_status']}"
-            lines.append(f"[{node_name}] done{detail}")
-    return graph.get_state(config).values, lines
 
 
 def _format_plan_markdown(plan: AppPlan) -> str:
@@ -48,6 +36,41 @@ def _format_plan_markdown(plan: AppPlan) -> str:
     )
 
 
+async def _stream_graph_live(graph, payload, config: dict) -> dict:
+    """Stream each LangGraph node as its own live Chainlit Step."""
+    def _next_chunk(iterator):
+        return next(iterator, None)
+
+    iterator = iter(graph.stream(payload, config=config, stream_mode="updates"))
+    while True:
+        chunk = await cl.make_async(_next_chunk)(iterator)
+        if chunk is None:
+            break
+        for node_name, update in chunk.items():
+            if node_name == "__interrupt__":
+                continue
+            detail = "Completed"
+            if isinstance(update, dict):
+                if update.get("test_report") is not None:
+                    detail = update["test_report"].summary
+                elif update.get("output_path") and node_name in {"coder", "debugger"}:
+                    detail = f"Saved `{update['output_path']}`"
+                elif update.get("debug_attempts") and node_name == "debugger":
+                    detail = f"Fix attempt {update['debug_attempts']}"
+                elif update.get("rag_trace"):
+                    detail = "\n".join(update["rag_trace"][-3:])
+                elif update.get("critic_review") is not None:
+                    r = update["critic_review"]
+                    detail = f"Score {r.score}/10 (refine={r.should_refine})"
+                elif update.get("final_status"):
+                    detail = f"Status: `{update['final_status']}`"
+
+            async with cl.Step(name=f"Agent: {node_name}", type="run") as step:
+                step.output = detail
+
+    return graph.get_state(config).values
+
+
 async def _send_result(result: dict) -> None:
     output_path = result.get("output_path", "")
     html_code = result.get("html_code", "")
@@ -55,9 +78,11 @@ async def _send_result(result: dict) -> None:
     usage = result.get("token_usage") or {}
 
     lines = [
-        f"**Status:** `{result.get('final_status') or 'done'}`",
+        f"**Status:** `{result.get('final_status') or 'done'}` | "
+        f"**Version:** `v{result.get('version', 1)}` | "
         f"**Debug attempts:** `{result.get('debug_attempts', 0)}`",
-        f"**Tokens:** `{usage.get('total_tokens', 0)}` (in={usage.get('input_tokens', 0)}, out={usage.get('output_tokens', 0)})",
+        f"**Tokens:** `{usage.get('total_tokens', 0)}` "
+        f"(in={usage.get('input_tokens', 0)}, out={usage.get('output_tokens', 0)})",
     ]
     if report:
         lines.append(f"**Browser tests:** {report.summary}")
@@ -74,27 +99,59 @@ async def _send_result(result: dict) -> None:
 
     if html_code:
         preview = html_code[:4000]
-        truncated = "\n<!-- truncated in chat; open attached index.html for full code -->" if len(html_code) > 4000 else ""
+        truncated = (
+            "\n<!-- truncated in chat; open attached index.html for full code -->"
+            if len(html_code) > 4000
+            else ""
+        )
         await cl.Message(content=f"```html\n{preview}{truncated}\n```").send()
 
 
 @cl.on_chat_start
 async def on_chat_start() -> None:
     checkpointer = get_checkpointer(persistent=True)
+    rag_mode = get_rag_mode()
+    enable_critic = is_critic_enabled()
+
     cl.user_session.set("checkpointer", checkpointer)
     cl.user_session.set("graph", build_graph(checkpointer=checkpointer, enable_testing=True))
     cl.user_session.set("edit_graph", build_edit_graph(checkpointer=checkpointer))
     cl.user_session.set("config", {"configurable": {"thread_id": str(uuid.uuid4())}})
-    cl.user_session.set("phase", "idle")  # idle | awaiting_approval | built
+    cl.user_session.set("phase", "idle")
+    cl.user_session.set("rag_mode", rag_mode)
+    cl.user_session.set("enable_critic", enable_critic)
+
+    await cl.ChatSettings(
+        [
+            Select(
+                id="rag_mode",
+                label="RAG Mode (Pinecone Skill Memory)",
+                values=["none", "basic", "crag_self_rag"],
+                initial_value=rag_mode,
+            ),
+            Switch(
+                id="enable_critic",
+                label="Enable Visual Critic Agent",
+                initial=enable_critic,
+            ),
+        ]
+    ).send()
 
     await cl.Message(
         content=(
-            "Welcome to **Artificial Software Engineer**! "
-            f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`, rag: `{get_rag_mode()}`)\n\n"
+            f"Welcome to **Artificial Software Engineer**! "
+            f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`)\n\n"
             "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n"
-            "Commands after building: `/versions`, `/restore <n>`, or just type any edit request."
+            "Commands after building: `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
+            "or type any chat edit request."
         )
     ).send()
+
+
+@cl.on_settings_update
+async def on_settings_update(settings: dict) -> None:
+    cl.user_session.set("rag_mode", settings.get("rag_mode", get_rag_mode()))
+    cl.user_session.set("enable_critic", bool(settings.get("enable_critic", False)))
 
 
 @cl.action_callback("approve_plan")
@@ -103,13 +160,9 @@ async def on_approve_plan(action: cl.Action) -> None:
     graph = cl.user_session.get("graph")
     config = cl.user_session.get("config")
 
-    async with cl.Step(name="Building & Testing App", type="run") as step:
-        step.input = "Approved plan"
-        result, lines = await cl.make_async(_run_graph_with_steps)(
-            graph, Command(resume={"approved": True, "feedback": ""}), config
-        )
-        step.output = "\n".join(lines) or f"Status: {result.get('final_status') or 'done'}"
-
+    result = await _stream_graph_live(
+        graph, Command(resume={"approved": True, "feedback": ""}), config
+    )
     cl.user_session.set("phase", "built")
     await _send_result(result)
 
@@ -131,7 +184,6 @@ async def on_message(message: cl.Message) -> None:
     config = cl.user_session.get("config")
     phase = cl.user_session.get("phase")
 
-    # Version history commands
     if text.lower() == "/versions":
         versions = list_versions(graph, config)
         if not versions:
@@ -152,8 +204,31 @@ async def on_message(message: cl.Message) -> None:
             await cl.Message(content=f"Could not restore: {exc}").send()
         return
 
+    if text.lower().startswith("/diff "):
+        try:
+            _, a_str, b_str = text.split()
+            v1, v2 = int(a_str), int(b_str)
+            versions = {int(v["version"]): v for v in list_versions(graph, config)}
+            if v1 not in versions or v2 not in versions:
+                await cl.Message(content=f"Available versions: {sorted(versions.keys())}").send()
+                return
+            diff_lines = list(
+                difflib.unified_diff(
+                    versions[v1]["html_code"].splitlines(),
+                    versions[v2]["html_code"].splitlines(),
+                    fromfile=f"v{v1}/index.html",
+                    tofile=f"v{v2}/index.html",
+                    lineterm="",
+                )
+            )
+            diff_text = "\n".join(diff_lines[:150]) or "No differences."
+            await cl.Message(content=f"```diff\n{diff_text}\n```").send()
+        except Exception as exc:
+            await cl.Message(content=f"Usage: `/diff <v1> <v2>` ({exc})").send()
+        return
+
     if phase == "awaiting_approval":
-        async with cl.Step(name="Planner (Revising)", type="llm") as step:
+        async with cl.Step(name="Agent: planner (revising)", type="llm") as step:
             step.input = text
             await cl.make_async(resume_approval)(graph, config, False, text)
             plan: AppPlan | None = graph.get_state(config).values.get("plan")
@@ -168,18 +243,14 @@ async def on_message(message: cl.Message) -> None:
         return
 
     if phase == "built":
-        async with cl.Step(name="Editor (Applying Chat Edit)", type="run") as step:
-            step.input = text
-            current_state = dict(graph.get_state(config).values)
-            current_state["edit_request"] = text
-            current_state["debug_attempts"] = 0
-            result, lines = await cl.make_async(_run_graph_with_steps)(edit_graph, current_state, config)
-            step.output = "\n".join(lines) or f"Status: {result.get('final_status') or 'done'}"
+        current_state = dict(graph.get_state(config).values)
+        current_state["edit_request"] = text
+        current_state["debug_attempts"] = 0
+        result = await _stream_graph_live(edit_graph, current_state, config)
         await _send_result(result)
         return
 
-    # New build request
-    async with cl.Step(name="Planner", type="llm") as step:
+    async with cl.Step(name="Agent: planner", type="llm") as step:
         step.input = text
         await cl.make_async(graph.invoke)(
             {
@@ -192,8 +263,8 @@ async def on_message(message: cl.Message) -> None:
                 "token_usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
                 "debug_attempts": 0,
                 "max_debug_attempts": get_max_debug_attempts(),
-                "rag_mode": get_rag_mode(),
-                "enable_critic": is_critic_enabled(),
+                "rag_mode": cl.user_session.get("rag_mode", get_rag_mode()),
+                "enable_critic": bool(cl.user_session.get("enable_critic", is_critic_enabled())),
                 "critic_applied": False,
                 "version": 0,
                 "version_history": [],

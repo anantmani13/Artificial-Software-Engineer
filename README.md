@@ -51,33 +51,50 @@ User Request
 
 ## Usage
 
-### CLI (Phases 1, 2, 6, 7, 8)
+### CLI
 ```powershell
 python main.py                                # Full build + Playwright test + chat edits
-python main.py --no-test                      # Phase 1 only (Planner + Coder)
+python main.py --resume                       # Resume the most recent interrupted build
+python main.py --resume <thread_id>           # Resume a specific checkpoint thread
+python main.py --no-test                      # Planner + Coder only
 python main.py --rag-mode crag_self_rag       # Enable Pinecone CRAG + Self-RAG memory
 python main.py --critic                       # Enable visual Critic agent
 ```
 
-### Eval Suite (Phase 3)
+### Eval Suite & Comparison Table
 ```powershell
 python -m evals.run_eval --name no_rag --rag-mode none
 python -m evals.run_eval --name basic_rag --rag-mode basic
 python -m evals.run_eval --name crag_self_rag --rag-mode crag_self_rag
 python -m evals.run_eval --name crag_critic --rag-mode crag_self_rag --critic
+python -m evals.compare
 ```
 Runs save incrementally to `evals/results/<name>.jsonl` and resume automatically if interrupted.
 
-### Chainlit UI (Phase 4)
+### Current Measured Eval Results
+
+| Run | Prompts | Build Success | Functional Pass | Fix Rate | Avg Time (s) | Total Tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| `smoke_no_rag` | 1 | 100.0% | 100.0% | 0.0% | 110.97 | 18033 |
+
+### Chainlit UI
 ```powershell
 chainlit run app.py -w
 ```
+Includes live per-agent steps, a settings panel (`RAG Mode`, `Critic`), inline screenshot/file preview, `/versions`, `/restore <n>`, and `/diff <v1> <v2>`.
 
-### FastMCP Server for Claude Desktop (Phase 5)
+### FastMCP Server for Claude Desktop
 ```powershell
 python mcp_server.py
 ```
-Copy `claude_desktop_config.example.json` into your Claude Desktop config file (`%APPDATA%\Claude\claude_desktop_config.json`) to expose `build_app`, `check_status`, `edit_app`, and `get_preview`.
+Copy `claude_desktop_config.example.json` into your Claude Desktop config file (`%APPDATA%\Claude\claude_desktop_config.json`) to expose:
+- **Tools:** `build_app` (async `job_id`), `check_status`, `edit_app` (async `job_id`), `get_preview`, `list_apps`, `restore_version`
+- **Resource:** `app://{job_id}/html` (full untruncated `index.html`)
+
+### Seed Pinecone Skill Memory
+```powershell
+python seed_skills.py
+```
 
 ## Run Tests
 

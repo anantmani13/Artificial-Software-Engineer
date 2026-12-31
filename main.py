@@ -1,8 +1,9 @@
-"""CLI runner for Artificial Software Engineer (supports Phases 1, 2, 6, 7, 8)."""
+"""CLI runner for Artificial Software Engineer (supports --resume for interrupted runs)."""
 
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import time
 import uuid
 
@@ -10,6 +11,7 @@ from langgraph.types import Command
 
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
+    CHECKPOINT_DB,
     get_google_api_key,
     get_max_debug_attempts,
     get_model_name,
@@ -21,8 +23,20 @@ from src.graph import build_edit_graph, build_graph, resume_approval
 from src.state import AppPlan
 
 
+def _get_latest_thread_id() -> str | None:
+    if not CHECKPOINT_DB.exists():
+        return None
+    conn = sqlite3.connect(str(CHECKPOINT_DB))
+    try:
+        row = conn.execute(
+            "SELECT thread_id FROM checkpoints ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        return str(row[0]) if row else None
+    finally:
+        conn.close()
+
+
 def _run_with_progress(graph, payload, config: dict) -> dict:
-    """Stream graph updates so the user sees each agent finish in real time."""
     start = time.perf_counter()
     for chunk in graph.stream(payload, config=config, stream_mode="updates"):
         elapsed = time.perf_counter() - start
@@ -96,49 +110,65 @@ def print_report(result: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Artificial Software Engineer CLI")
-    parser.add_argument("--no-test", action="store_true", help="Run Phase 1 only (skip Playwright Tester)")
+    parser.add_argument("--no-test", action="store_true", help="Skip Playwright Tester")
     parser.add_argument("--rag-mode", choices=["none", "basic", "crag_self_rag"], default=get_rag_mode())
     parser.add_argument("--critic", action="store_true", default=is_critic_enabled(), help="Enable Critic agent")
+    parser.add_argument("--resume", nargs="?", const="latest", default=None, help="Resume latest or specified thread_id")
     args = parser.parse_args()
 
     get_google_api_key()
     enable_testing = not args.no_test
+    checkpointer = get_checkpointer(persistent=True)
+    graph = build_graph(checkpointer=checkpointer, enable_testing=enable_testing)
+
     print(
         f"Artificial Software Engineer (model={get_model_name()}, "
         f"thinking={get_thinking_level()}, testing={enable_testing}, "
         f"rag={args.rag_mode}, critic={args.critic})"
     )
 
-    user_request = input("\nWhat app would you like to build? ").strip()
-    if not user_request:
-        print("No request entered. Exiting.")
-        return
+    if args.resume:
+        thread_id = _get_latest_thread_id() if args.resume == "latest" else args.resume
+        if not thread_id:
+            print("No saved checkpoint found to resume.")
+            return
+        config = {"configurable": {"thread_id": thread_id}}
+        state = graph.get_state(config)
+        print(f"\nResuming thread: {thread_id} (next={state.next})")
+        if state.next and "human_approval" not in state.next:
+            result = _run_with_progress(graph, None, config=config)
+        else:
+            result = state.values
+    else:
+        user_request = input("\nWhat app would you like to build? ").strip()
+        if not user_request:
+            print("No request entered. Exiting.")
+            return
 
-    checkpointer = get_checkpointer(persistent=True)
-    graph = build_graph(checkpointer=checkpointer, enable_testing=enable_testing)
-    thread_id = str(uuid.uuid4())
-    config = {"configurable": {"thread_id": thread_id}}
+        thread_id = str(uuid.uuid4())
+        config = {"configurable": {"thread_id": thread_id}}
+        print(f"Thread ID: {thread_id} (resume later with: python main.py --resume {thread_id})")
 
-    print("\n[Planner] Designing your app plan...")
-    result = graph.invoke(
-        {
-            "user_request": user_request,
-            "plan": None,
-            "approved": False,
-            "feedback": "",
-            "html_code": "",
-            "output_path": "",
-            "token_usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
-            "debug_attempts": 0,
-            "max_debug_attempts": get_max_debug_attempts(),
-            "rag_mode": args.rag_mode,
-            "enable_critic": args.critic,
-            "critic_applied": False,
-            "version": 0,
-            "version_history": [],
-        },
-        config=config,
-    )
+        print("\n[Planner] Designing your app plan...")
+        result = graph.invoke(
+            {
+                "user_request": user_request,
+                "plan": None,
+                "approved": False,
+                "feedback": "",
+                "html_code": "",
+                "output_path": "",
+                "token_usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+                "debug_attempts": 0,
+                "max_debug_attempts": get_max_debug_attempts(),
+                "rag_mode": args.rag_mode,
+                "enable_critic": args.critic,
+                "critic_applied": False,
+                "version": 0,
+                "version_history": [],
+            },
+            config=config,
+        )
 
     while True:
         state = graph.get_state(config)
@@ -175,7 +205,6 @@ def main() -> None:
 
     print_report(result)
 
-    # Interactive chat editing & version history loop (Phase 6)
     edit_graph = build_edit_graph(checkpointer=checkpointer)
     while True:
         follow_up = input(
@@ -196,7 +225,7 @@ def main() -> None:
                 print(f"Could not restore: {exc}")
             continue
 
-        current_state = graph.get_state(config).values
+        current_state = dict(graph.get_state(config).values)
         current_state["edit_request"] = follow_up
         current_state["debug_attempts"] = 0
         print("\n[Editor] Applying your change (live progress below)...", flush=True)
