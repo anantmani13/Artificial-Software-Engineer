@@ -14,7 +14,6 @@ DEFAULT_MODEL = "gemini-4-hydrogen"
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 DATA_DIR = PROJECT_ROOT / "data"
 CHECKPOINT_DB = DATA_DIR / "checkpoints.sqlite"
-JOBS_DIR = DATA_DIR / "jobs"
 EVAL_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
 

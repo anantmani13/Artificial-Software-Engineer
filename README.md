@@ -10,7 +10,7 @@ pinned: false
 
 # Artificial Software Engineer
 
-An agentic AI app builder (mini Lovable) built with Python, LangGraph, LangChain, Gemini, Playwright, Chainlit, FastMCP, and Pinecone.
+An agentic AI app builder (mini Lovable) built with Python, LangGraph, LangChain, Gemini, Playwright, Chainlit, and Pinecone.
 
 ## Architecture
 
@@ -94,14 +94,6 @@ Runs save incrementally to `evals/results/<name>.jsonl` and resume automatically
 *(Or manually: `chainlit run app.py -w`)*
 Includes live per-agent steps, a settings panel (`RAG Mode`, `Critic`), inline screenshot/file preview, `/versions`, `/restore <n>`, and `/diff <v1> <v2>`.
 
-### FastMCP Server for Claude Desktop
-```powershell
-python mcp_server.py
-```
-Copy `claude_desktop_config.example.json` into your Claude Desktop config file (`%APPDATA%\Claude\claude_desktop_config.json`) to expose:
-- **Tools:** `build_app` (async `job_id`), `check_status`, `edit_app` (async `job_id`), `get_preview`, `list_apps`, `restore_version`
-- **Resource:** `app://{job_id}/html` (full untruncated `index.html`)
-
 ### Seed Pinecone Skill Memory
 ```powershell
 python seed_skills.py
@@ -131,7 +123,6 @@ python -m pytest -v
 - [x] **Phase 2:** Tester (Playwright), Debugger, and fix loop (max 3 attempts)
 - [x] **Phase 3:** Eval suite (30 prompts, metrics, resumable JSONL runs)
 - [x] **Phase 4:** Chainlit UI (`app.py`)
-- [x] **Phase 5:** FastMCP server (`mcp_server.py`) for Claude Desktop
 - [x] **Phase 6:** Chat editing and version history with LangGraph SQLite checkpoints
 - [x] **Phase 7:** Retrieval subgraph (`src/vector_store.py` + `src/agents/retrieval.py`: no RAG, basic RAG, CRAG + Self-RAG)
 - [x] **Phase 8:** Critic agent (`src/agents/critic.py`) toggled by `ENABLE_CRITIC` / `--critic`
