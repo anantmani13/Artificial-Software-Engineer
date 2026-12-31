@@ -35,10 +35,36 @@ header {
   border-bottom: 1px solid var(--border-subtle) !important;
 }
 
+/* Remove white corners on the generated JPG logo and give it a sleek rounded frame */
+img[src*="/public/logo.jpg"],
+img[alt*="logo" i] {
+  clip-path: inset(5.5% round 22%) !important;
+  border-radius: 22% !important;
+  object-fit: cover !important;
+}
+
 header img,
-img[src*="/public/logo.jpg"] {
+header img[src*="/public/logo.jpg"] {
+  clip-path: inset(5.5% round 24%) !important;
   border-radius: 8px !important;
   object-fit: cover !important;
+}
+
+/* Smooth fade-in for the ChatGPT home screen logo & starter pills */
+@keyframes aseFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+main img[src*="/public/logo.jpg"] {
+  animation: aseFadeUp 0.45s ease-out both;
+  filter: drop-shadow(0 10px 28px rgba(124, 92, 255, 0.25));
 }
 
 /* Centered ChatGPT-like reading width */

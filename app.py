@@ -373,13 +373,6 @@ async def on_chat_start() -> None:
         ]
     ).send()
 
-    await cl.Message(
-        content=(
-            "### What would you like to build today?\n"
-            "Describe an app or website — or attach a spec, `.html`, or sketch."
-        )
-    ).send()
-
 
 @cl.on_settings_update
 async def on_settings_update(settings: dict) -> None:
