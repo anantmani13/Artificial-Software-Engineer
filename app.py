@@ -6,6 +6,7 @@ import base64
 import difflib
 import mimetypes
 import uuid
+import webbrowser
 from pathlib import Path
 
 import chainlit as cl
@@ -141,12 +142,20 @@ async def _send_result(result: dict) -> None:
         lines.append(f"**Saved:** `{output_path}`")
 
     elements: list = []
+    actions: list[cl.Action] = []
     if output_path and Path(output_path).exists():
         elements.append(cl.File(name="index.html", path=output_path, display="inline"))
+        actions.append(
+            cl.Action(
+                name="open_in_browser",
+                payload={"path": output_path},
+                label="Open App in Browser",
+            )
+        )
     if report and report.screenshot_path and Path(report.screenshot_path).exists():
         elements.append(cl.Image(name="preview.png", path=report.screenshot_path, display="inline"))
 
-    await cl.Message(content="\n".join(lines), elements=elements).send()
+    await cl.Message(content="\n".join(lines), elements=elements, actions=actions).send()
 
     if html_code:
         preview = html_code[:4000]
@@ -238,6 +247,16 @@ async def on_approve_plan(action: cl.Action) -> None:
     )
     cl.user_session.set("phase", "built")
     await _send_result(result)
+
+
+@cl.action_callback("open_in_browser")
+async def on_open_in_browser(action: cl.Action) -> None:
+    path_str = (action.payload or {}).get("path", "")
+    if not path_str or not Path(path_str).exists():
+        await cl.Message(content="Could not find the generated HTML file.").send()
+        return
+    webbrowser.open(Path(path_str).resolve().as_uri())
+    await cl.Message(content=f"Opened `{path_str}` in your browser!").send()
 
 
 @cl.action_callback("revise_plan")
