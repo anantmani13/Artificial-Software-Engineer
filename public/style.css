@@ -1,0 +1,23 @@
+/* Clean modern polish for Artificial Software Engineer Chainlit UI */
+:root {
+  --ase-accent: #7c5cff;
+  --ase-accent-2: #00d4ff;
+}
+
+header {
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(124, 92, 255, 0.2) !important;
+}
+
+pre code {
+  border-radius: 10px !important;
+  font-size: 0.85rem !important;
+}
+
+button {
+  transition: transform 0.12s ease, box-shadow 0.15s ease !important;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}

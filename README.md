@@ -97,6 +97,18 @@ Copy `claude_desktop_config.example.json` into your Claude Desktop config file (
 python seed_skills.py
 ```
 
+## Deploy (Share With Anyone)
+
+The repo includes a ready-to-use `Dockerfile` (Chainlit + Playwright Chromium on port `7860`).
+
+### Hugging Face Spaces (Free Docker Hosting)
+1. Create a new Space on Hugging Face → SDK: **Docker**.
+2. Connect/push this GitHub repo.
+3. Add **Secrets** in Space Settings: `GOOGLE_API_KEY` (required), plus optional `PINECONE_API_KEY`, `MODEL_NAME`, `FALLBACK_MODELS`, `THINKING_LEVEL`.
+4. Anyone can open your public Space URL and build apps right in the browser.
+
+*(The same `Dockerfile` works directly on **Render**, **Railway**, or locally via `docker build -t ase . && docker run -p 7860:7860 --env-file .env ase`.)*
+
 ## Run Tests
 
 ```powershell

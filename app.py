@@ -158,6 +158,28 @@ async def _send_result(result: dict) -> None:
         await cl.Message(content=f"```html\n{preview}{truncated}\n```").send()
 
 
+@cl.set_starters
+async def set_starters():
+    return [
+        cl.Starter(
+            label="Coffee Shop Website",
+            message="Build a modern coffee shop landing page with a custom inline SVG hero illustration, interactive menu filter, and order cart.",
+        ),
+        cl.Starter(
+            label="Snake Game",
+            message="Build a classic Snake game with neon styling, arrow key controls, score counter, high score in localStorage, and restart button.",
+        ),
+        cl.Starter(
+            label="Pomodoro Timer",
+            message="Build a sleek Pomodoro focus timer with 25 min work / 5 min break modes, circular SVG progress ring, start/pause/reset, and session counter.",
+        ),
+        cl.Starter(
+            label="Portfolio Website",
+            message="Build a personal AI/ML engineer portfolio website with animated hero graphics, project cards with icons, dark/light toggle, and a contact form.",
+        ),
+    ]
+
+
 @cl.on_chat_start
 async def on_chat_start() -> None:
     checkpointer = get_checkpointer(persistent=True)
