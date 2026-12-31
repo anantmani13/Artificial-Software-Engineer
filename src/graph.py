@@ -179,7 +179,7 @@ def build_graph(
             {"coder": "coder", "save_skill": "save_skill"},
         )
         workflow.add_edge("save_skill", END)
-        workflow.add_edge("finalize", END)
+        workflow.add_edge("finalize", "save_skill")
 
     memory = checkpointer if checkpointer is not None else InMemorySaver()
     return workflow.compile(checkpointer=memory)

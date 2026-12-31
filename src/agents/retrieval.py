@@ -269,16 +269,17 @@ def save_passing_skill_node(
     state: BuilderState,
     store: SkillStore | None = None,
 ) -> dict[str, Any]:
-    """Save apps that passed all browser tests into skill memory."""
+    """Save every built app into Pinecone skill memory, tagged with its test status."""
     report = state.get("test_report")
     plan = state.get("plan")
     html_code = state.get("html_code", "")
-    if not (report and report.passed and plan and html_code):
+    if not (plan and html_code):
         return {}
 
     if (state.get("rag_mode") or "none").lower() == "none":
         return {}
 
+    status_tag = "passed" if (report and report.passed) else (state.get("final_status") or "unverified")
     memory = store or get_skill_store()
     doc_id = hashlib.sha1(f"{plan.project_name}:{state.get('user_request', '')}".encode()).hexdigest()[:16]
     memory.add_skill(
@@ -287,9 +288,9 @@ def save_passing_skill_node(
             title=plan.app_title,
             request=state.get("user_request", ""),
             snippet=html_code[:3800],
-            tags=[plan.project_name],
+            tags=[plan.project_name, status_tag],
         )
     )
     trace = list(state.get("rag_trace") or [])
-    trace.append(f"skill_memory_saved: {doc_id}")
+    trace.append(f"skill_memory_saved: {doc_id} ({status_tag})")
     return {"rag_trace": trace}
