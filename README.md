@@ -79,8 +79,9 @@ Runs save incrementally to `evals/results/<name>.jsonl` and resume automatically
 
 ### Chainlit UI
 ```powershell
-chainlit run app.py -w
+.\ui.bat            # Activates .venv and launches Chainlit
 ```
+*(Or manually: `chainlit run app.py -w`)*
 Includes live per-agent steps, a settings panel (`RAG Mode`, `Critic`), inline screenshot/file preview, `/versions`, `/restore <n>`, and `/diff <v1> <v2>`.
 
 ### FastMCP Server for Claude Desktop
