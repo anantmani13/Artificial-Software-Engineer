@@ -30,7 +30,7 @@ from src.config import (
     is_oauth_configured,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
-from src.llm import get_llm, invoke_with_retry
+from src.llm import get_fast_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
 from src.storage import is_cloud_storage_configured, upload_app_artifact
 
@@ -72,7 +72,7 @@ def _answer_from_retrieval(query: str, rag_mode: str) -> tuple[str, list[str]]:
             trace,
         )
 
-    llm = get_llm()
+    llm = get_fast_llm()
     messages = [
         SystemMessage(
             content=(

@@ -9,6 +9,10 @@ services:
         sync: false
       - key: PINECONE_API_KEY
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
       - key: MODEL_NAME
         value: gemini-4-hydrogen
       - key: FALLBACK_MODELS

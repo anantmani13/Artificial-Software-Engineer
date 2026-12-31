@@ -8,7 +8,7 @@ from typing import Any, Callable
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from src.llm import extract_token_usage, get_llm, invoke_with_retry, merge_token_usage
+from src.llm import extract_token_usage, get_fast_llm, invoke_with_retry, merge_token_usage
 from src.state import (
     AppPlan,
     BuilderState,
@@ -193,7 +193,7 @@ def retrieval_node(
     use_self_rag = mode in {"self_rag", "crag_self_rag"}
     use_crag = mode in {"crag", "crag_self_rag"}
 
-    model = llm or get_llm()
+    model = llm or get_fast_llm()
     query = user_request
 
     if use_self_rag:
@@ -283,7 +283,7 @@ def check_output_alignment_node(state: BuilderState, llm: Any = None) -> dict[st
     if not html_code:
         return {"alignment_check": None}
 
-    model = llm or get_llm()
+    model = llm or get_fast_llm()
     structured = model.with_structured_output(OutputAlignmentCheck, include_raw=True)
     messages = [
         SystemMessage(

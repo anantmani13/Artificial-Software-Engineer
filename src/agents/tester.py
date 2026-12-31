@@ -7,7 +7,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.llm import extract_token_usage, get_llm, invoke_with_retry, merge_token_usage
+from src.llm import extract_token_usage, get_fast_llm, invoke_with_retry, merge_token_usage
 from src.state import (
     AppPlan,
     BrowserAction,
@@ -155,7 +155,7 @@ def generate_test_specs(
     llm: Any = None,
 ) -> tuple[list[BrowserTestSpec], dict[str, int]]:
     """Ask Gemini to map the plan's acceptance tests onto concrete DOM selectors."""
-    model = llm or get_llm()
+    model = llm or get_fast_llm()
     structured = model.with_structured_output(BrowserTestSuite, include_raw=True)
     messages = [
         SystemMessage(content=TEST_SPEC_SYSTEM_PROMPT),

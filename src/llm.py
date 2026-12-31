@@ -15,6 +15,8 @@ from tenacity import (
 from src.config import (
     get_fallback_models,
     get_google_api_key,
+    get_groq_api_key,
+    get_groq_model,
     get_model_name,
     get_thinking_level,
 )
@@ -176,6 +178,65 @@ def get_llm(model_name: str | None = None, thinking_level: str | None = None) ->
     primary = model_name or get_model_name()
     level = (thinking_level or get_thinking_level()).upper()
     return FallbackGeminiLLM(models=_model_candidates(primary), thinking_level=level)
+
+
+def _create_groq_model(model_name: str, _thinking_level: str) -> Any:
+    from langchain_groq import ChatGroq
+
+    return ChatGroq(
+        model=model_name,
+        api_key=get_groq_api_key(),
+        timeout=30,
+        max_retries=1,
+    )
+
+
+def get_fast_llm() -> Any:
+    """Hybrid fast client: Groq (0.9s) when configured, with automatic fallback to Gemini 4."""
+    if get_groq_api_key():
+        try:
+            import langchain_groq  # noqa: F401
+
+            return _HybridFastLLM(groq_model=get_groq_model())
+        except ImportError:
+            pass
+    return get_llm()
+
+
+class _HybridFastLLM:
+    """Tries Groq first for speed, falls back transparently to Gemini 4 on any error."""
+
+    def __init__(self, groq_model: str) -> None:
+        self.groq_model = groq_model
+
+    def invoke(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return _create_groq_model(self.groq_model, "").invoke(*args, **kwargs)
+        except Exception as exc:
+            print(f"  [llm] Groq '{self.groq_model}' failed ({exc.__class__.__name__}); falling back to Gemini", flush=True)
+            return get_llm().invoke(*args, **kwargs)
+
+    def with_structured_output(self, *so_args: Any, **so_kwargs: Any) -> _HybridStructuredProxy:
+        return _HybridStructuredProxy(self.groq_model, so_args, so_kwargs)
+
+
+class _HybridStructuredProxy:
+    def __init__(self, groq_model: str, so_args: tuple[Any, ...], so_kwargs: dict[str, Any]) -> None:
+        self.groq_model = groq_model
+        self._so_args = so_args
+        self._so_kwargs = so_kwargs
+
+    def invoke(self, *args: Any, **kwargs: Any) -> Any:
+        try:
+            client = _create_groq_model(self.groq_model, "")
+            return client.with_structured_output(*self._so_args, **self._so_kwargs).invoke(
+                *args, **kwargs
+            )
+        except Exception as exc:
+            print(f"  [llm] Groq structured '{self.groq_model}' failed ({exc.__class__.__name__}); falling back to Gemini", flush=True)
+            return get_llm().with_structured_output(*self._so_args, **self._so_kwargs).invoke(
+                *args, **kwargs
+            )
 
 
 def extract_token_usage(message: Any) -> dict[str, int]:

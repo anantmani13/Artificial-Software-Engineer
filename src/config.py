@@ -31,6 +31,16 @@ def get_fallback_models() -> list[str]:
     return [m.strip() for m in raw.split(",") if m.strip()]
 
 
+def get_groq_api_key() -> str:
+    """Return GROQ_API_KEY if configured, else empty string."""
+    return os.getenv("GROQ_API_KEY", "").strip()
+
+
+def get_groq_model() -> str:
+    """Return configured Groq model name."""
+    return os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
+
+
 def get_google_api_key() -> str:
     """Return GOOGLE_API_KEY or raise a clear error if missing."""
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()

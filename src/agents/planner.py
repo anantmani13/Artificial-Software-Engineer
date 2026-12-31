@@ -7,7 +7,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.llm import extract_token_usage, get_llm, invoke_with_retry, merge_token_usage
+from src.llm import extract_token_usage, get_fast_llm, invoke_with_retry, merge_token_usage
 from src.state import AppPlan, BuilderState
 
 PLANNER_SYSTEM_PROMPT = """You are the Planner agent in an AI app builder.
@@ -39,7 +39,7 @@ def sanitize_project_name(name: str) -> str:
 
 def planner_node(state: BuilderState, llm: Any = None) -> dict[str, Any]:
     """Generate or revise an AppPlan from the user's request."""
-    model = llm or get_llm()
+    model = llm or get_fast_llm()
     structured_model = model.with_structured_output(AppPlan, include_raw=True)
 
     user_prompt = f"User request:\n{state['user_request']}"
