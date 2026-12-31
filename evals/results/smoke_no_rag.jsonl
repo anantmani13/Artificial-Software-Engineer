@@ -1,0 +1,1 @@
+{"id": "E01", "category": "calculator", "rag_mode": "none", "enable_critic": false, "build_success": true, "functional_pass": true, "debug_attempts": 0, "final_status": "passed", "elapsed_sec": 110.97, "total_tokens": 18033, "error": ""}

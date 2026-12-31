@@ -7,10 +7,31 @@ from pathlib import Path
 
 import chainlit as cl
 
+from langgraph.types import Command
+
 from src.checkpoints import get_checkpointer, list_versions, restore_version
-from src.config import get_max_debug_attempts, get_rag_mode, is_critic_enabled
+from src.config import get_max_debug_attempts, get_model_name, get_rag_mode, get_thinking_level, is_critic_enabled
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.state import AppPlan
+
+
+def _run_graph_with_steps(graph, payload, config: dict) -> tuple[dict, list[str]]:
+    """Run graph and collect human-readable per-node progress lines."""
+    lines: list[str] = []
+    for chunk in graph.stream(payload, config=config, stream_mode="updates"):
+        for node_name, update in chunk.items():
+            if node_name == "__interrupt__":
+                continue
+            detail = ""
+            if isinstance(update, dict):
+                if update.get("test_report") is not None:
+                    detail = f" — {update['test_report'].summary}"
+                elif update.get("output_path") and node_name in {"coder", "debugger"}:
+                    detail = f" — saved {update['output_path']}"
+                elif update.get("final_status"):
+                    detail = f" — status={update['final_status']}"
+            lines.append(f"[{node_name}] done{detail}")
+    return graph.get_state(config).values, lines
 
 
 def _format_plan_markdown(plan: AppPlan) -> str:
@@ -69,7 +90,8 @@ async def on_chat_start() -> None:
     await cl.Message(
         content=(
             "Welcome to **Artificial Software Engineer**! "
-            "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n\n"
+            f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`, rag: `{get_rag_mode()}`)\n\n"
+            "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n"
             "Commands after building: `/versions`, `/restore <n>`, or just type any edit request."
         )
     ).send()
@@ -81,10 +103,12 @@ async def on_approve_plan(action: cl.Action) -> None:
     graph = cl.user_session.get("graph")
     config = cl.user_session.get("config")
 
-    async with cl.Step(name="Coder -> Tester -> Debugger", type="run") as step:
+    async with cl.Step(name="Building & Testing App", type="run") as step:
         step.input = "Approved plan"
-        result = await cl.make_async(resume_approval)(graph, config, True)
-        step.output = f"Status: {result.get('final_status') or 'done'}"
+        result, lines = await cl.make_async(_run_graph_with_steps)(
+            graph, Command(resume={"approved": True, "feedback": ""}), config
+        )
+        step.output = "\n".join(lines) or f"Status: {result.get('final_status') or 'done'}"
 
     cl.user_session.set("phase", "built")
     await _send_result(result)
@@ -149,8 +173,8 @@ async def on_message(message: cl.Message) -> None:
             current_state = dict(graph.get_state(config).values)
             current_state["edit_request"] = text
             current_state["debug_attempts"] = 0
-            result = await cl.make_async(edit_graph.invoke)(current_state, config=config)
-            step.output = f"Status: {result.get('final_status') or 'done'}"
+            result, lines = await cl.make_async(_run_graph_with_steps)(edit_graph, current_state, config)
+            step.output = "\n".join(lines) or f"Status: {result.get('final_status') or 'done'}"
         await _send_result(result)
         return
 
