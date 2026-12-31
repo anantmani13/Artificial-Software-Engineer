@@ -13,8 +13,9 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Generated app outputs
+# Generated app outputs & local runtime data
 outputs/
+data/
 
 # IDE / OS
 .vscode/

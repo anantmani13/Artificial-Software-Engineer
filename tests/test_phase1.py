@@ -65,6 +65,7 @@ def test_token_usage_helpers():
 def test_is_retryable_error():
     assert is_retryable_error(RuntimeError("429 ResourceExhausted: quota exceeded"))
     assert is_retryable_error(RuntimeError("503 Service Unavailable"))
+    assert not is_retryable_error(RuntimeError("429 RESOURCE_EXHAUSTED {'quota_limit_value': '0'}"))
     assert not is_retryable_error(ValueError("Invalid API key"))
 
 

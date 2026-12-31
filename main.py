@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import time
 import uuid
+
+from langgraph.types import Command
 
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
@@ -11,10 +14,33 @@ from src.config import (
     get_max_debug_attempts,
     get_model_name,
     get_rag_mode,
+    get_thinking_level,
     is_critic_enabled,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.state import AppPlan
+
+
+def _run_with_progress(graph, payload, config: dict) -> dict:
+    """Stream graph updates so the user sees each agent finish in real time."""
+    start = time.perf_counter()
+    for chunk in graph.stream(payload, config=config, stream_mode="updates"):
+        elapsed = time.perf_counter() - start
+        for node_name, update in chunk.items():
+            if node_name == "__interrupt__":
+                continue
+            detail = ""
+            if isinstance(update, dict):
+                if update.get("output_path") and node_name in {"coder", "debugger"}:
+                    detail = f" -> saved {update['output_path']}"
+                elif update.get("test_report") is not None:
+                    detail = f" -> {update['test_report'].summary}"
+                elif update.get("debug_attempts") and node_name == "debugger":
+                    detail = f" (attempt {update['debug_attempts']})"
+                elif update.get("final_status"):
+                    detail = f" -> status={update['final_status']}"
+            print(f"  [{node_name}] done in {elapsed:.1f}s{detail}", flush=True)
+    return graph.get_state(config).values
 
 
 def print_plan(plan: AppPlan) -> None:
@@ -79,7 +105,8 @@ def main() -> None:
     enable_testing = not args.no_test
     print(
         f"Artificial Software Engineer (model={get_model_name()}, "
-        f"testing={enable_testing}, rag={args.rag_mode}, critic={args.critic})"
+        f"thinking={get_thinking_level()}, testing={enable_testing}, "
+        f"rag={args.rag_mode}, critic={args.critic})"
     )
 
     user_request = input("\nWhat app would you like to build? ").strip()
@@ -131,8 +158,12 @@ def main() -> None:
             return
 
         if answer.lower() in {"ok", "yes", "y", "approve"}:
-            print("\n[Builder] Generating app...")
-            result = resume_approval(graph, config=config, approved=True)
+            print("\n[Builder] Running agents (live progress below)...", flush=True)
+            result = _run_with_progress(
+                graph,
+                Command(resume={"approved": True, "feedback": ""}),
+                config=config,
+            )
             break
 
         if not answer:
@@ -168,8 +199,8 @@ def main() -> None:
         current_state = graph.get_state(config).values
         current_state["edit_request"] = follow_up
         current_state["debug_attempts"] = 0
-        print("\n[Editor] Applying your change...")
-        result = edit_graph.invoke(current_state, config=config)
+        print("\n[Editor] Applying your change (live progress below)...", flush=True)
+        result = _run_with_progress(edit_graph, current_state, config=config)
         print_report(result)
 
 

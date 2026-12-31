@@ -12,7 +12,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from src.config import get_google_api_key, get_model_name
+from src.config import get_google_api_key, get_model_name, get_thinking_level
 
 T = TypeVar("T")
 
@@ -29,8 +29,13 @@ _RATE_LIMIT_MARKERS = (
 
 
 def is_retryable_error(exc: BaseException) -> bool:
-    """Return True for rate-limit or transient API errors worth retrying."""
+    """Return True for transient rate-limit/503 errors worth retrying.
+
+    Hard zero-quota errors (quota_limit_value == '0') will never succeed on retry.
+    """
     message = str(exc).lower()
+    if "'quota_limit_value': '0'" in message or '"quota_limit_value": "0"' in message:
+        return False
     class_name = exc.__class__.__name__.lower()
     return any(marker in message or marker in class_name for marker in _RATE_LIMIT_MARKERS)
 
@@ -50,14 +55,16 @@ def invoke_with_retry(fn: Callable[[], T], max_attempts: int = 5) -> T:
     return _run()
 
 
-def get_llm(model_name: str | None = None) -> ChatGoogleGenerativeAI:
-    """Create a ChatGoogleGenerativeAI client using MODEL_NAME from .env.
+def get_llm(model_name: str | None = None, thinking_level: str | None = None) -> ChatGoogleGenerativeAI:
+    """Create a ChatGoogleGenerativeAI client using MODEL_NAME and THINKING_LEVEL from .env.
 
-    Note: gemini-4-hydrogen ignores temperature/top_p/top_k, so we do not set them.
+    Note: gemini-4-hydrogen ignores temperature/top_p/top_k and uses thinking_config instead.
     """
+    level = (thinking_level or get_thinking_level()).upper()
     return ChatGoogleGenerativeAI(
         model=model_name or get_model_name(),
         google_api_key=get_google_api_key(),
+        thinking_config={"thinking_level": level},
     )
 
 

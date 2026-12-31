@@ -68,6 +68,12 @@ def is_critic_enabled() -> bool:
     return os.getenv("ENABLE_CRITIC", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def get_thinking_level() -> str:
+    """Return configured Gemini thinking level: LOW, MEDIUM, HIGH, or XHIGH."""
+    level = os.getenv("THINKING_LEVEL", "MEDIUM").strip().upper()
+    return level if level in {"LOW", "MEDIUM", "HIGH", "XHIGH"} else "MEDIUM"
+
+
 def get_max_debug_attempts() -> int:
     """Return maximum Debugger retry attempts."""
     raw = os.getenv("MAX_DEBUG_ATTEMPTS", "3").strip()
