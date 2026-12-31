@@ -172,10 +172,10 @@ alert_style = "modern"
 # custom_meta_image_url = "https://chainlit-cloud.s3.eu-west-3.amazonaws.com/logo/chainlit_banner.png"
 
 # Load assistant logo directly from URL.
-logo_file_url = ""
+logo_file_url = "/public/logo.svg"
 
 # Load assistant avatar image directly from URL.
-default_avatar_file_url = ""
+default_avatar_file_url = "/public/logo.svg"
 
 # Avatar size in pixels (default: 20).
 # avatar_size = 20
@@ -192,6 +192,13 @@ default_avatar_file_url = ""
 #     icon_url = "https://avatars.githubusercontent.com/u/128686189?s=200&v=4"
 #     url = "https://github.com/Chainlit/chainlit/issues"
 #     target = "_blank" (default)  # Optional: "_self", "_parent", "_top".
+
+[[UI.header_links]]
+    name = "GitHub"
+    display_name = "GitHub"
+    icon_url = "https://github.githubassets.com/favicons/favicon-dark.svg"
+    url = "https://github.com/anantmani13/Artificial-Software-Engineer"
+    target = "_blank"
 
 [meta]
 generated_by = "2.12.0"

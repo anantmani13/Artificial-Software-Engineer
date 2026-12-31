@@ -171,15 +171,27 @@ async def _send_result(result: dict) -> None:
     output_path = result.get("output_path", "")
     html_code = result.get("html_code", "")
     report = result.get("test_report")
+    review = result.get("critic_review")
+    rag_trace = result.get("rag_trace") or []
     usage = result.get("token_usage") or {}
+
+    rag_sources: list[str] = []
+    if any("retrieve(" in line or "basic_rag:" in line for line in rag_trace):
+        rag_sources.append("Pinecone")
+    if any("web_fallback:" in line and "no results" not in line for line in rag_trace):
+        rag_sources.append("DuckDuckGo")
+    rag_label = " + ".join(rag_sources) if rag_sources else (result.get("rag_mode") or "none")
 
     lines = [
         f"**Status:** `{result.get('final_status') or 'done'}` | "
         f"**Version:** `v{result.get('version', 1)}` | "
         f"**Debug attempts:** `{result.get('debug_attempts', 0)}`",
         f"**Tokens:** `{usage.get('total_tokens', 0)}` "
-        f"(in={usage.get('input_tokens', 0)}, out={usage.get('output_tokens', 0)})",
+        f"(in={usage.get('input_tokens', 0)}, out={usage.get('output_tokens', 0)}) | "
+        f"**RAG:** `{rag_label}`",
     ]
+    if review is not None:
+        lines.append(f"**Visual Critic Score:** `{review.score}/10` (refined=`{result.get('critic_applied', False)}`)")
     if report:
         lines.append(f"**Browser tests:** {report.summary}")
     if output_path:
@@ -202,13 +214,14 @@ async def _send_result(result: dict) -> None:
     await cl.Message(content="\n".join(lines), elements=elements, actions=actions).send()
 
     if html_code:
-        preview = html_code[:4000]
-        truncated = (
-            "\n<!-- truncated in chat; open attached index.html for full code -->"
-            if len(html_code) > 4000
-            else ""
-        )
-        await cl.Message(content=f"```html\n{preview}{truncated}\n```").send()
+        async with cl.Step(name="View Generated Code (index.html)", type="tool") as code_step:
+            preview = html_code[:8000]
+            truncated = (
+                "\n<!-- truncated; download attached index.html for full source -->"
+                if len(html_code) > 8000
+                else ""
+            )
+            code_step.output = f"```html\n{preview}{truncated}\n```"
 
 
 @cl.set_starters
