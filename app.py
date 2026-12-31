@@ -13,8 +13,11 @@ import chainlit as cl
 from chainlit.input_widget import Select, Switch
 from langgraph.types import Command
 
+from langchain_core.messages import HumanMessage, SystemMessage
+
 from src.agents.coder import save_html
 from src.agents.planner import sanitize_project_name
+from src.agents.retrieval import retrieval_node
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
     OUTPUTS_DIR,
@@ -25,7 +28,47 @@ from src.config import (
     is_critic_enabled,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
+from src.llm import get_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
+
+
+def _answer_from_retrieval(query: str, rag_mode: str) -> tuple[str, list[str]]:
+    """Run Pinecone + CRAG/Self-RAG (+ DuckDuckGo fallback) and synthesize a short answer."""
+    effective_mode = rag_mode if rag_mode in {"basic", "crag_self_rag"} else "crag_self_rag"
+    rag_out = retrieval_node(
+        {"user_request": query, "plan": None, "rag_mode": effective_mode, "token_usage": {}}
+    )
+    context = (rag_out.get("retrieved_context") or "").strip()
+    trace = list(rag_out.get("rag_trace") or [])
+
+    if not context:
+        return (
+            "No strongly relevant matches were found in Pinecone skill memory or DuckDuckGo "
+            "for that query.",
+            trace,
+        )
+
+    llm = get_llm()
+    messages = [
+        SystemMessage(
+            content=(
+                "Answer the user's question concisely using ONLY the retrieved context below. "
+                "If the context contains code patterns, summarize how they work cleanly."
+            )
+        ),
+        HumanMessage(content=f"Question: {query}\n\nRetrieved context:\n{context}"),
+    ]
+    response = invoke_with_retry(lambda: llm.invoke(messages))
+    content = response.content
+    if isinstance(content, list):
+        parts = [
+            item.get("text", "") if isinstance(item, dict) else str(item)
+            for item in content
+        ]
+        answer = "\n".join(p for p in parts if p).strip()
+    else:
+        answer = str(content).strip()
+    return answer, trace
 
 
 def _parse_attachments(elements: list) -> dict[str, str]:
@@ -203,9 +246,16 @@ async def on_chat_start() -> None:
     cl.user_session.set("phase", "idle")
     cl.user_session.set("rag_mode", rag_mode)
     cl.user_session.set("enable_critic", enable_critic)
+    cl.user_session.set("app_mode", "Build App")
 
     await cl.ChatSettings(
         [
+            Select(
+                id="app_mode",
+                label="Mode",
+                values=["Build App", "Ask / Retrieve Only"],
+                initial_value="Build App",
+            ),
             Select(
                 id="rag_mode",
                 label="RAG Mode (Pinecone Skill Memory)",
@@ -225,14 +275,15 @@ async def on_chat_start() -> None:
             f"Welcome to **Artificial Software Engineer**! "
             f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`)\n\n"
             "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n"
-            "Commands after building: `/apps`, `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
-            "or type any chat edit request."
+            "Commands: `/search <question>`, `/apps`, `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
+            "or switch **Mode** in Settings to **Ask / Retrieve Only**."
         )
     ).send()
 
 
 @cl.on_settings_update
 async def on_settings_update(settings: dict) -> None:
+    cl.user_session.set("app_mode", settings.get("app_mode", "Build App"))
     cl.user_session.set("rag_mode", settings.get("rag_mode", get_rag_mode()))
     cl.user_session.set("enable_critic", bool(settings.get("enable_critic", False)))
 
@@ -331,6 +382,20 @@ async def on_message(message: cl.Message) -> None:
         text = f"{text}\n\n{attachments['spec_text']}".strip() if text else attachments["spec_text"]
     if not text and attachments["image_data_url"]:
         text = "Build a working web app matching the attached UI mockup screenshot."
+
+    if text.lower().startswith("/search ") or (
+        cl.user_session.get("app_mode") == "Ask / Retrieve Only"
+        and not text.startswith("/")
+        and not attachments["html_code"]
+    ):
+        query = text[8:].strip() if text.lower().startswith("/search ") else text
+        rag_mode = cl.user_session.get("rag_mode", get_rag_mode())
+        async with cl.Step(name="CRAG / Self-RAG Retrieval", type="retrieval") as step:
+            step.input = query
+            answer, trace = await cl.make_async(_answer_from_retrieval)(query, rag_mode)
+            step.output = "\n".join(trace) if trace else "No trace"
+        await cl.Message(content=answer).send()
+        return
 
     if text.lower() == "/apps":
         apps = sorted(
