@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY . .
 
-RUN mkdir -p outputs data
+RUN mkdir -p outputs data .files && chmod -R 777 outputs data .files
 
 EXPOSE 7860
 
