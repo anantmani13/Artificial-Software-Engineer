@@ -363,3 +363,12 @@ def test_version_history_restore_and_resumable_eval(tmp_path: Path):
     table = build_markdown_table(eval_dir)
     assert "| `smoke` |" in table
     assert "100.0%" in table
+
+
+def test_cloud_storage_graceful_when_unconfigured(tmp_path: Path):
+    from src.storage import is_cloud_storage_configured, upload_app_artifact
+
+    f = tmp_path / "app.html"
+    f.write_text("<html>ok</html>", encoding="utf-8")
+    if not is_cloud_storage_configured():
+        assert upload_app_artifact("u1", "t1", f) == ""

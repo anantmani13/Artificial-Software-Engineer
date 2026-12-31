@@ -86,3 +86,28 @@ def get_max_debug_attempts() -> int:
         return max(1, int(raw))
     except ValueError:
         return 3
+
+
+def get_database_url() -> str:
+    """Return Postgres DATABASE_URL for persistent Chainlit chat history (optional)."""
+    return os.getenv("DATABASE_URL", "").strip()
+
+
+def get_supabase_url() -> str:
+    return os.getenv("SUPABASE_URL", "").strip()
+
+
+def get_supabase_service_key() -> str:
+    return os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+
+
+def get_supabase_bucket() -> str:
+    return os.getenv("SUPABASE_BUCKET", "ase-apps").strip() or "ase-apps"
+
+
+def is_google_oauth_configured() -> bool:
+    return bool(
+        os.getenv("OAUTH_GOOGLE_CLIENT_ID", "").strip()
+        and os.getenv("OAUTH_GOOGLE_CLIENT_SECRET", "").strip()
+        and os.getenv("CHAINLIT_AUTH_SECRET", "").strip()
+    )

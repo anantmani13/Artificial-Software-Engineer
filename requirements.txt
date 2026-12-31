@@ -23,3 +23,8 @@ ddgs>=9.0.0
 
 # PDF spec extraction for Chainlit attachments
 pypdf>=4.0.0
+
+# Optional: Google OAuth + Postgres chat history + Supabase 100MB+ cloud storage
+sqlalchemy[asyncio]>=2.0.0
+asyncpg>=0.29.0
+supabase>=2.0.0

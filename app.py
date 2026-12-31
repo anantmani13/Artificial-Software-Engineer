@@ -21,15 +21,39 @@ from src.agents.retrieval import retrieval_node
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
     OUTPUTS_DIR,
+    get_database_url,
     get_max_debug_attempts,
     get_model_name,
     get_rag_mode,
     get_thinking_level,
     is_critic_enabled,
+    is_google_oauth_configured,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.llm import get_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
+from src.storage import is_cloud_storage_configured, upload_app_artifact
+
+if is_google_oauth_configured():
+
+    @cl.oauth_callback
+    async def oauth_callback(
+        provider_id: str,
+        token: str,
+        raw_user_data: dict[str, str],
+        default_user: cl.User,
+        id_token: str | None = None,
+    ) -> cl.User | None:
+        return default_user
+
+
+if get_database_url():
+
+    @cl.data_layer
+    def get_data_layer():
+        from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
+
+        return SQLAlchemyDataLayer(conninfo=get_database_url())
 
 
 def _answer_from_retrieval(query: str, rag_mode: str) -> tuple[str, list[str]]:
@@ -197,6 +221,23 @@ async def _send_result(result: dict) -> None:
     if output_path:
         lines.append(f"**Saved:** `{output_path}`")
 
+    # Persist large generated files (HTML / screenshots up to 100 MB+) to Supabase Storage when configured
+    user = cl.user_session.get("user")
+    user_id = getattr(user, "identifier", "anonymous") if user else "anonymous"
+    config = cl.user_session.get("config") or {}
+    thread_id = config.get("configurable", {}).get("thread_id", "default")
+    cloud_html_url = ""
+    if is_cloud_storage_configured() and output_path and Path(output_path).exists():
+        cloud_html_url = await cl.make_async(upload_app_artifact)(
+            user_id, thread_id, Path(output_path), "text/html"
+        )
+        if report and report.screenshot_path and Path(report.screenshot_path).exists():
+            await cl.make_async(upload_app_artifact)(
+                user_id, thread_id, Path(report.screenshot_path), "image/png"
+            )
+    if cloud_html_url:
+        lines.append(f"**Permanent Cloud Link:** [Open / Download Saved App]({cloud_html_url})")
+
     elements: list = []
     actions: list[cl.Action] = []
     if output_path and Path(output_path).exists():
@@ -244,6 +285,28 @@ async def set_starters():
             message="Build a personal AI/ML engineer portfolio website with animated hero graphics, project cards with icons, dark/light toggle, and a contact form.",
         ),
     ]
+
+
+@cl.on_chat_resume
+async def on_chat_resume(thread: dict) -> None:
+    """Restore session state when a user reopens an old chat from history."""
+    thread_id = str(thread.get("id") or uuid.uuid4())
+    checkpointer = get_checkpointer(persistent=True)
+    graph = build_graph(checkpointer=checkpointer, enable_testing=True)
+    edit_graph = build_edit_graph(checkpointer=checkpointer)
+    config = {"configurable": {"thread_id": thread_id}}
+
+    cl.user_session.set("checkpointer", checkpointer)
+    cl.user_session.set("graph", graph)
+    cl.user_session.set("edit_graph", edit_graph)
+    cl.user_session.set("config", config)
+    cl.user_session.set("rag_mode", get_rag_mode())
+    cl.user_session.set("enable_critic", is_critic_enabled())
+    cl.user_session.set("app_mode", "Build App")
+
+    state = graph.get_state(config)
+    has_html = bool(state and state.values and state.values.get("html_code"))
+    cl.user_session.set("phase", "built" if has_html else "idle")
 
 
 @cl.on_chat_start
