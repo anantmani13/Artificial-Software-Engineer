@@ -13,6 +13,12 @@ body {
   background-attachment: fixed;
 }
 
+header img,
+img[src*="/public/logo.jpg"] {
+  border-radius: 10px !important;
+  object-fit: cover !important;
+}
+
 header {
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--ase-border) !important;
