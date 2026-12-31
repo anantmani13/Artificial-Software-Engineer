@@ -20,7 +20,12 @@ Strict rules:
 - Put all CSS inside a <style> tag in <head>.
 - Put all JavaScript inside a <script> tag at the end of <body>.
 - Do NOT use external CDNs, external fonts, external images, or external scripts.
-- Make the UI clean, modern, responsive, and easy to use.
+- Craft a polished, Lovable-quality design:
+  * Cohesive CSS custom-property color palette, subtle gradients, soft shadows, crisp spacing, and responsive CSS Grid/Flexbox layouts.
+  * Smooth micro-interactions, hover transitions, and subtle CSS keyframe animations (respecting prefers-reduced-motion).
+  * Rich self-contained graphics: use crisp inline <svg> icons, illustrations, hero artwork, decorative shapes, and HTML5 <canvas> visuals/charts where appropriate.
+  * For website/landing-page requests, build a complete visual layout (navbar, hero section with custom inline SVG artwork, feature cards with icons, interactive section, and footer).
+  * Keep typography clean using refined system font stacks and clear visual hierarchy.
 - Implement every feature and satisfy every acceptance test in the plan.
 - Write clean, bug-free vanilla JavaScript with zero console errors.
 - Avoid alert()/confirm()/prompt(); render all feedback inside the page.

@@ -21,6 +21,9 @@ Guidelines:
 - Write 3 to 8 concrete features.
 - Write 3 to 8 testable acceptance tests with clear expected outcomes that a
   human or headless browser can verify by clicking, typing, or checking visible text.
+- In ui_notes, specify a cohesive color palette, visual mood, layout sections
+  (e.g. hero with illustration, feature cards, interactive area), and what inline
+  SVG graphics, icons, or HTML5 Canvas visuals to include for a Lovable-style polish.
 - If the user provided revision feedback on a previous plan, update the plan to
   address every point in their feedback while keeping the good parts.
 """
