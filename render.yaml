@@ -19,6 +19,10 @@ services:
         value: crag_self_rag
       - key: ENABLE_CRITIC
         value: "true"
+      - key: OAUTH_GITHUB_CLIENT_ID
+        sync: false
+      - key: OAUTH_GITHUB_CLIENT_SECRET
+        sync: false
       - key: OAUTH_GOOGLE_CLIENT_ID
         sync: false
       - key: OAUTH_GOOGLE_CLIENT_SECRET

@@ -105,9 +105,15 @@ def get_supabase_bucket() -> str:
     return os.getenv("SUPABASE_BUCKET", "ase-apps").strip() or "ase-apps"
 
 
-def is_google_oauth_configured() -> bool:
-    return bool(
+def is_oauth_configured() -> bool:
+    """Return True if GitHub or Google OAuth credentials + auth secret are set."""
+    has_secret = bool(os.getenv("CHAINLIT_AUTH_SECRET", "").strip())
+    has_github = bool(
+        os.getenv("OAUTH_GITHUB_CLIENT_ID", "").strip()
+        and os.getenv("OAUTH_GITHUB_CLIENT_SECRET", "").strip()
+    )
+    has_google = bool(
         os.getenv("OAUTH_GOOGLE_CLIENT_ID", "").strip()
         and os.getenv("OAUTH_GOOGLE_CLIENT_SECRET", "").strip()
-        and os.getenv("CHAINLIT_AUTH_SECRET", "").strip()
     )
+    return has_secret and (has_github or has_google)

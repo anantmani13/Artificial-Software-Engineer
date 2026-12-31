@@ -27,14 +27,14 @@ from src.config import (
     get_rag_mode,
     get_thinking_level,
     is_critic_enabled,
-    is_google_oauth_configured,
+    is_oauth_configured,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.llm import get_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
 from src.storage import is_cloud_storage_configured, upload_app_artifact
 
-if is_google_oauth_configured():
+if is_oauth_configured():
 
     @cl.oauth_callback
     async def oauth_callback(
