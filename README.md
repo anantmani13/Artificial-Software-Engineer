@@ -1,3 +1,13 @@
+---
+title: Artificial Software Engineer
+emoji: 🤖
+colorFrom: indigo
+colorTo: cyan
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Artificial Software Engineer
 
 An agentic AI app builder (mini Lovable) built with Python, LangGraph, LangChain, Gemini, Playwright, Chainlit, FastMCP, and Pinecone.
