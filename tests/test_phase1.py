@@ -8,7 +8,14 @@ from types import SimpleNamespace
 from src.agents.coder import coder_node, extract_html, save_html
 from src.agents.planner import planner_node, sanitize_project_name
 from src.graph import build_graph, resume_approval
-from src.llm import extract_token_usage, is_retryable_error, merge_token_usage
+from src.llm import (
+    FallbackGeminiLLM,
+    _EXHAUSTED_MODELS,
+    extract_token_usage,
+    is_quota_exhausted_error,
+    is_retryable_error,
+    merge_token_usage,
+)
 from src.state import AcceptanceTest, AppPlan
 
 
@@ -63,10 +70,37 @@ def test_token_usage_helpers():
 
 
 def test_is_retryable_error():
-    assert is_retryable_error(RuntimeError("429 ResourceExhausted: quota exceeded"))
+    assert is_retryable_error(RuntimeError("429 ResourceExhausted: rate limit"))
     assert is_retryable_error(RuntimeError("503 Service Unavailable"))
+    assert is_quota_exhausted_error(RuntimeError("GenerateRequestsPerDayPerProjectPerModel-FreeTier"))
     assert not is_retryable_error(RuntimeError("429 RESOURCE_EXHAUSTED {'quota_limit_value': '0'}"))
+    assert not is_retryable_error(RuntimeError("GenerateRequestsPerDay limit exceeded"))
     assert not is_retryable_error(ValueError("Invalid API key"))
+
+
+def test_fallback_gemini_switches_on_daily_quota():
+    _EXHAUSTED_MODELS.clear()
+    tried: list[str] = []
+
+    class FakeClient:
+        def __init__(self, name: str):
+            self.name = name
+
+        def invoke(self, messages):
+            tried.append(self.name)
+            if self.name == "primary":
+                raise RuntimeError("429 GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+            return SimpleNamespace(content="OK")
+
+    proxy = FallbackGeminiLLM(
+        models=["primary", "backup"],
+        thinking_level="MEDIUM",
+        factory=lambda name, level: FakeClient(name),
+    )
+    res = proxy.invoke("hi")
+    assert res.content == "OK"
+    assert tried == ["primary", "backup"]
+    _EXHAUSTED_MODELS.clear()
 
 
 def test_planner_and_coder_nodes_with_fake_llm(tmp_path: Path):

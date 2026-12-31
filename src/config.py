@@ -23,6 +23,15 @@ def get_model_name() -> str:
     return os.getenv("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
+def get_fallback_models() -> list[str]:
+    """Return ordered fallback Gemini models used when primary hits daily quota."""
+    raw = os.getenv(
+        "FALLBACK_MODELS",
+        "gemini-4-helium,gemini-3.8-flash,gemini-2.5-flash",
+    )
+    return [m.strip() for m in raw.split(",") if m.strip()]
+
+
 def get_google_api_key() -> str:
     """Return GOOGLE_API_KEY or raise a clear error if missing."""
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()
