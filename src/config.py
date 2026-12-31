@@ -27,7 +27,7 @@ def get_fallback_models() -> list[str]:
     """Return ordered fallback Gemini models used when primary hits daily quota."""
     raw = os.getenv(
         "FALLBACK_MODELS",
-        "gemini-4-helium,gemini-3.8-flash,gemini-2.5-flash",
+        "gemini-4-helium,gemini-4-neon,gemini-4-argon,gemini-4-carbon,gemini-3.8-flash",
     )
     return [m.strip() for m in raw.split(",") if m.strip()]
 
