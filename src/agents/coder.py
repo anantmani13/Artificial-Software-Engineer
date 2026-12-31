@@ -109,9 +109,25 @@ def coder_node(
         raise RuntimeError("Coder cannot run without an approved plan.")
 
     model = llm or get_llm()
+    prompt_text = _build_coder_prompt(state, plan)
+    ref_image_url = (state.get("reference_image_url") or "").strip()
+    if ref_image_url:
+        human_content: Any = [
+            {
+                "type": "text",
+                "text": (
+                    f"{prompt_text}\n\n"
+                    "Match the layout, visual hierarchy, colors, and structure shown in the attached UI mockup."
+                ),
+            },
+            {"type": "image_url", "image_url": {"url": ref_image_url}},
+        ]
+    else:
+        human_content = prompt_text
+
     messages = [
         SystemMessage(content=CODER_SYSTEM_PROMPT),
-        HumanMessage(content=_build_coder_prompt(state, plan)),
+        HumanMessage(content=human_content),
     ]
 
     response = invoke_with_retry(lambda: model.invoke(messages))

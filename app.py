@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import difflib
+import mimetypes
 import uuid
 from pathlib import Path
 
@@ -10,6 +12,8 @@ import chainlit as cl
 from chainlit.input_widget import Select, Switch
 from langgraph.types import Command
 
+from src.agents.coder import save_html
+from src.agents.planner import sanitize_project_name
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
     get_max_debug_attempts,
@@ -19,7 +23,54 @@ from src.config import (
     is_critic_enabled,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
-from src.state import AppPlan
+from src.state import AcceptanceTest, AppPlan
+
+
+def _parse_attachments(elements: list) -> dict[str, str]:
+    """Extract spec text, uploaded HTML code, and reference mockup image URL."""
+    spec_parts: list[str] = []
+    uploaded_html = ""
+    uploaded_name = ""
+    image_data_url = ""
+
+    for el in elements or []:
+        path_str = getattr(el, "path", None)
+        if not path_str:
+            continue
+        p = Path(path_str)
+        if not p.exists():
+            continue
+        ext = p.suffix.lower()
+        name = getattr(el, "name", p.name)
+
+        if ext in {".html", ".htm"}:
+            uploaded_html = p.read_text(encoding="utf-8", errors="ignore")
+            uploaded_name = sanitize_project_name(Path(name).stem)
+        elif ext in {".txt", ".md"}:
+            content = p.read_text(encoding="utf-8", errors="ignore").strip()
+            if content:
+                spec_parts.append(f"--- Attached Spec: {name} ---\n{content[:8000]}")
+        elif ext == ".pdf":
+            try:
+                from pypdf import PdfReader
+
+                reader = PdfReader(str(p))
+                pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+                if pdf_text:
+                    spec_parts.append(f"--- Attached PDF: {name} ---\n{pdf_text[:8000]}")
+            except Exception:
+                spec_parts.append(f"--- Attached PDF: {name} (install pypdf to extract PDF text) ---")
+        elif ext in {".png", ".jpg", ".jpeg", ".webp"}:
+            mime = mimetypes.guess_type(str(p))[0] or "image/png"
+            b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+            image_data_url = f"data:{mime};base64,{b64}"
+
+    return {
+        "spec_text": "\n\n".join(spec_parts),
+        "html_code": uploaded_html,
+        "html_name": uploaded_name,
+        "image_data_url": image_data_url,
+    }
 
 
 def _format_plan_markdown(plan: AppPlan) -> str:
@@ -175,14 +226,69 @@ async def on_revise_plan(action: cl.Action) -> None:
 
 @cl.on_message
 async def on_message(message: cl.Message) -> None:
-    text = message.content.strip()
-    if not text:
+    text = (message.content or "").strip()
+    attachments = _parse_attachments(message.elements)
+    if not text and not any(attachments.values()):
         return
 
     graph = cl.user_session.get("graph")
     edit_graph = cl.user_session.get("edit_graph")
     config = cl.user_session.get("config")
     phase = cl.user_session.get("phase")
+
+    # Uploaded HTML file -> jump straight into Edit / Test / Debug mode
+    if attachments["html_code"]:
+        slug = attachments["html_name"] or "uploaded-app"
+        saved_path = save_html(slug, attachments["html_code"])
+        edit_prompt = text or "Review, fix any errors, and polish this HTML app."
+        base_plan = AppPlan(
+            project_name=slug,
+            app_title=slug.replace("-", " ").title(),
+            summary=f"Uploaded app edited via Chainlit: {edit_prompt}",
+            features=["Preserve existing working features", edit_prompt],
+            acceptance_tests=[
+                AcceptanceTest(
+                    id="T1",
+                    description="App loads with zero console errors",
+                    expected_result="Page renders cleanly with no console or page errors",
+                )
+            ],
+            ui_notes="Keep uploaded layout clean and responsive.",
+        )
+        initial_edit_state = {
+            "user_request": edit_prompt,
+            "plan": base_plan,
+            "approved": True,
+            "feedback": "",
+            "html_code": attachments["html_code"],
+            "output_path": str(saved_path),
+            "edit_request": edit_prompt,
+            "reference_image_url": attachments["image_data_url"],
+            "token_usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+            "debug_attempts": 0,
+            "max_debug_attempts": get_max_debug_attempts(),
+            "rag_mode": cl.user_session.get("rag_mode", get_rag_mode()),
+            "enable_critic": bool(cl.user_session.get("enable_critic", is_critic_enabled())),
+            "critic_applied": False,
+            "version": 1,
+            "version_history": [
+                {
+                    "version": 1,
+                    "reason": "Uploaded HTML",
+                    "output_path": str(saved_path),
+                    "html_code": attachments["html_code"],
+                }
+            ],
+        }
+        result = await _stream_graph_live(edit_graph, initial_edit_state, config)
+        cl.user_session.set("phase", "built")
+        await _send_result(result)
+        return
+
+    if attachments["spec_text"]:
+        text = f"{text}\n\n{attachments['spec_text']}".strip() if text else attachments["spec_text"]
+    if not text and attachments["image_data_url"]:
+        text = "Build a working web app matching the attached UI mockup screenshot."
 
     if text.lower() == "/versions":
         versions = list_versions(graph, config)
@@ -246,6 +352,8 @@ async def on_message(message: cl.Message) -> None:
         current_state = dict(graph.get_state(config).values)
         current_state["edit_request"] = text
         current_state["debug_attempts"] = 0
+        if attachments["image_data_url"]:
+            current_state["reference_image_url"] = attachments["image_data_url"]
         result = await _stream_graph_live(edit_graph, current_state, config)
         await _send_result(result)
         return
@@ -260,6 +368,7 @@ async def on_message(message: cl.Message) -> None:
                 "feedback": "",
                 "html_code": "",
                 "output_path": "",
+                "reference_image_url": attachments["image_data_url"],
                 "token_usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
                 "debug_attempts": 0,
                 "max_debug_attempts": get_max_debug_attempts(),

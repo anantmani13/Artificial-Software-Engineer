@@ -145,3 +145,6 @@ class BuilderState(TypedDict, total=False):
     enable_critic: bool
     critic_review: CriticReview | None
     critic_applied: bool
+
+    # Multimodal UI mockup reference (Chainlit attachment)
+    reference_image_url: str
