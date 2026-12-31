@@ -25,13 +25,37 @@ class RewrittenQuery(BaseModel):
     query: str = Field(description="Cleaner, more specific search query for HTML/JS patterns.")
 
 
-def _default_web_search(query: str) -> list[SkillDocument]:
-    """Optional lightweight web fallback hook (no paid API required).
+def _default_web_search(query: str, max_results: int = 3) -> list[SkillDocument]:
+    """Keyless DuckDuckGo fallback search via ddgs when Pinecone hits are weak."""
+    try:
+        from ddgs import DDGS
+    except ImportError:
+        return []
 
-    Returns an empty list unless a web search provider is plugged in, ensuring
-    no irrelevant or fabricated context is ever passed to the Coder.
-    """
-    return []
+    search_query = f"{query} HTML CSS JavaScript example"
+    try:
+        results = DDGS().text(search_query, max_results=max_results) or []
+    except Exception:
+        return []
+
+    docs: list[SkillDocument] = []
+    for idx, item in enumerate(results):
+        title = str(item.get("title") or f"Web result {idx + 1}")
+        body = str(item.get("body") or "").strip()
+        href = str(item.get("href") or "").strip()
+        if not body:
+            continue
+        doc_id = hashlib.sha1(f"web:{href or title}".encode("utf-8")).hexdigest()[:16]
+        docs.append(
+            SkillDocument(
+                id=doc_id,
+                title=title,
+                request=query,
+                snippet=f"{body}\nSource: {href}" if href else body,
+                tags=["web_fallback", "duckduckgo"],
+            )
+        )
+    return docs
 
 
 def _format_skills(docs: list[SkillDocument]) -> str:

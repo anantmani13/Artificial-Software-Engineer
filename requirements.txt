@@ -20,3 +20,6 @@ langgraph-checkpoint-sqlite>=2.0.0
 
 # Pinecone vector store
 pinecone>=5.0.0
+
+# Keyless web search fallback for CRAG
+ddgs>=9.0.0
