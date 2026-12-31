@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: artificial-software-engineer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: MODEL_NAME
+        value: gemini-4-hydrogen
+      - key: FALLBACK_MODELS
+        value: gemini-4-helium,gemini-4-neon,gemini-4-argon,gemini-4-carbon,gemini-3.8-flash
+      - key: THINKING_LEVEL
+        value: MEDIUM
+      - key: RAG_MODE
+        value: crag_self_rag
+      - key: ENABLE_CRITIC
+        value: "true"
