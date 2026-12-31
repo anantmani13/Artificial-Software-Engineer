@@ -7,23 +7,43 @@ from pathlib import Path
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 from src.config import CHECKPOINT_DB
+
+ALLOWED_MSGPACK_MODULES = [
+    ("src.state", "AcceptanceTest"),
+    ("src.state", "AppPlan"),
+    ("src.state", "BrowserAction"),
+    ("src.state", "BrowserTestReport"),
+    ("src.state", "BrowserTestSpec"),
+    ("src.state", "BrowserTestSuite"),
+    ("src.state", "CriticReview"),
+    ("src.state", "OutputAlignmentCheck"),
+    ("src.state", "RetrievalDecision"),
+    ("src.state", "RetrievalGrade"),
+    ("src.state", "TestCaseResult"),
+]
+
+
+def _make_serde() -> JsonPlusSerializer:
+    return JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_MSGPACK_MODULES)
 
 
 def get_checkpointer(db_path: Path | None = None, persistent: bool = True) -> Any:
     """Return a SqliteSaver if available and persistent=True, else InMemorySaver."""
+    serde = _make_serde()
     if not persistent:
-        return InMemorySaver()
+        return InMemorySaver(serde=serde)
     try:
         from langgraph.checkpoint.sqlite import SqliteSaver
     except ImportError:
-        return InMemorySaver()
+        return InMemorySaver(serde=serde)
 
     target = db_path or CHECKPOINT_DB
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), check_same_thread=False)
-    return SqliteSaver(conn)
+    return SqliteSaver(conn, serde=serde)
 
 
 def list_versions(graph: Any, config: dict[str, Any]) -> list[dict[str, Any]]:
