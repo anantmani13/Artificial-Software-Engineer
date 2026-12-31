@@ -17,6 +17,7 @@ from src.agents.coder import save_html
 from src.agents.planner import sanitize_project_name
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
+    OUTPUTS_DIR,
     get_max_debug_attempts,
     get_model_name,
     get_rag_mode,
@@ -224,7 +225,7 @@ async def on_chat_start() -> None:
             f"Welcome to **Artificial Software Engineer**! "
             f"(model: `{get_model_name()}`, thinking: `{get_thinking_level()}`)\n\n"
             "Describe the app you want to build (e.g., *make a calculator* or *build a snake game*).\n"
-            "Commands after building: `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
+            "Commands after building: `/apps`, `/versions`, `/restore <n>`, `/diff <v1> <v2>`, "
             "or type any chat edit request."
         )
     ).send()
@@ -330,6 +331,36 @@ async def on_message(message: cl.Message) -> None:
         text = f"{text}\n\n{attachments['spec_text']}".strip() if text else attachments["spec_text"]
     if not text and attachments["image_data_url"]:
         text = "Build a working web app matching the attached UI mockup screenshot."
+
+    if text.lower() == "/apps":
+        apps = sorted(
+            OUTPUTS_DIR.glob("*/index.html"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        ) if OUTPUTS_DIR.exists() else []
+        if not apps:
+            await cl.Message(content="No generated apps yet in `outputs/`. Build one first!").send()
+            return
+        await cl.Message(content=f"### Your Generated Apps ({len(apps)})").send()
+        for html_file in apps:
+            slug = html_file.parent.name
+            title = slug.replace("-", " ").title()
+            size_kb = html_file.stat().st_size / 1024
+            shot = html_file.parent / "screenshot.png"
+            elements = [cl.Image(name=f"{slug}.png", path=str(shot), display="inline")] if shot.exists() else []
+            actions = [
+                cl.Action(
+                    name="open_in_browser",
+                    payload={"path": str(html_file)},
+                    label=f"Open {title}",
+                )
+            ]
+            await cl.Message(
+                content=f"**{title}** (`{slug}`) — {size_kb:.1f} KB",
+                elements=elements,
+                actions=actions,
+            ).send()
+        return
 
     if text.lower() == "/versions":
         versions = list_versions(graph, config)
