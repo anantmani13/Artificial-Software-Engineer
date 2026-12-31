@@ -7,10 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Project root is one level above src/
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-# Load .env from project root if present
 load_dotenv(PROJECT_ROOT / ".env")
 
 DEFAULT_MODEL = "gemini-4-hydrogen"

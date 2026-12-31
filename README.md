@@ -47,7 +47,7 @@ User Request
    ```powershell
    Copy-Item .env.example .env
    ```
-   Fill in `GOOGLE_API_KEY` (required), and optionally `PINECONE_API_KEY`, `LANGSMITH_API_KEY`, and `MODEL_NAME` (defaults to `gemini-4-hydrogen`).
+   Fill in `GOOGLE_API_KEY` (required), and optionally `PINECONE_API_KEY`, `MODEL_NAME` (default: `gemini-4-hydrogen`), and `THINKING_LEVEL` (default: `MEDIUM`).
 
 ## Usage
 
