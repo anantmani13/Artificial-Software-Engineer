@@ -12,13 +12,13 @@ services:
       - key: MODEL_NAME
         value: gemini-4-hydrogen
       - key: FALLBACK_MODELS
-        value: gemini-4-helium,gemini-4-neon,gemini-4-argon,gemini-4-carbon,gemini-3.8-flash
+        value: gemini-4-helium,gemini-4-neon,gemini-4-carbon,gemini-3.8-flash
       - key: THINKING_LEVEL
         value: MEDIUM
       - key: RAG_MODE
-        value: crag_self_rag
+        value: basic
       - key: ENABLE_CRITIC
-        value: "true"
+        value: "false"
       - key: OAUTH_GITHUB_CLIENT_ID
         sync: false
       - key: OAUTH_GITHUB_CLIENT_SECRET

@@ -189,18 +189,31 @@ def retrieval_node(
             "token_usage": usage,
         }
 
-    # Fast CRAG + Self-RAG mode
+    # Separate modes: "crag" (grading + DuckDuckGo fallback), "self_rag" (decide + output check), "crag_self_rag" (both)
+    use_self_rag = mode in {"self_rag", "crag_self_rag"}
+    use_crag = mode in {"crag", "crag_self_rag"}
+
     model = llm or get_llm()
-    decision, d_usage = _decide_retrieval(user_request, plan, model)
-    usage = merge_token_usage(usage, d_usage)
-    trace.append(f"self_rag_decide: needs_retrieval={decision.needs_retrieval}")
+    query = user_request
 
-    if not decision.needs_retrieval:
-        return {"retrieved_context": "", "rag_trace": trace, "token_usage": usage}
+    if use_self_rag:
+        decision, d_usage = _decide_retrieval(user_request, plan, model)
+        usage = merge_token_usage(usage, d_usage)
+        trace.append(f"self_rag_decide: needs_retrieval={decision.needs_retrieval}")
+        if not decision.needs_retrieval:
+            return {"retrieved_context": "", "rag_trace": trace, "token_usage": usage}
+        query = decision.query.strip() or user_request
 
-    query = decision.query.strip() or user_request
     candidates = memory.search_skills(query, top_k=3)
     trace.append(f"retrieve(q='{query}'): found {len(candidates)} candidate(s)")
+
+    if not use_crag:
+        # self_rag-only: skip CRAG grading and DuckDuckGo fallback
+        return {
+            "retrieved_context": _format_skills(candidates),
+            "rag_trace": trace,
+            "token_usage": usage,
+        }
 
     # Fast vector-score pre-filter (saves LLM calls on obvious hits/misses)
     kept: list[SkillDocument] = []
@@ -250,7 +263,7 @@ def retrieval_node(
 
 def check_output_alignment_node(state: BuilderState, llm: Any = None) -> dict[str, Any]:
     """Self-RAG output check (skipped if Playwright already passed all browser tests)."""
-    if (state.get("rag_mode") or "none").lower() != "crag_self_rag":
+    if (state.get("rag_mode") or "none").lower() not in {"self_rag", "crag_self_rag"}:
         return {"alignment_check": None}
 
     report = state.get("test_report")

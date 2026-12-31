@@ -82,7 +82,7 @@ def route_after_tester(
         return "finalize"
 
     if report and report.passed:
-        if (state.get("rag_mode") or "none") == "crag_self_rag" and state.get("alignment_check") is None:
+        if (state.get("rag_mode") or "none") in {"self_rag", "crag_self_rag"} and state.get("alignment_check") is None:
             return "alignment_check"
         if state.get("enable_critic") and not state.get("critic_applied"):
             return "critic"

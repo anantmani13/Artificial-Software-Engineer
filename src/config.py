@@ -26,7 +26,7 @@ def get_fallback_models() -> list[str]:
     """Return ordered fallback Gemini models used when primary hits daily quota."""
     raw = os.getenv(
         "FALLBACK_MODELS",
-        "gemini-4-helium,gemini-4-neon,gemini-4-argon,gemini-4-carbon,gemini-3.8-flash",
+        "gemini-4-helium,gemini-4-neon,gemini-4-carbon,gemini-3.8-flash",
     )
     return [m.strip() for m in raw.split(",") if m.strip()]
 
@@ -63,14 +63,14 @@ def get_pinecone_region() -> str:
 
 
 def get_rag_mode() -> str:
-    """Return RAG mode: 'none', 'basic', or 'crag_self_rag'."""
-    mode = os.getenv("RAG_MODE", "crag_self_rag").strip().lower()
-    return mode if mode in {"none", "basic", "crag_self_rag"} else "crag_self_rag"
+    """Return RAG mode: 'none', 'basic', 'crag', 'self_rag', or 'crag_self_rag'."""
+    mode = os.getenv("RAG_MODE", "basic").strip().lower()
+    return mode if mode in {"none", "basic", "crag", "self_rag", "crag_self_rag"} else "basic"
 
 
 def is_critic_enabled() -> bool:
     """Return True if the visual Critic agent is enabled."""
-    return os.getenv("ENABLE_CRITIC", "true").strip().lower() in {"1", "true", "yes", "on"}
+    return os.getenv("ENABLE_CRITIC", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def get_thinking_level() -> str:

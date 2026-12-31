@@ -362,7 +362,7 @@ async def on_chat_start() -> None:
             Select(
                 id="rag_mode",
                 label="RAG Mode (Pinecone Skill Memory)",
-                values=["none", "basic", "crag_self_rag"],
+                values=["none", "basic", "crag", "self_rag", "crag_self_rag"],
                 initial_value=rag_mode,
             ),
             Switch(

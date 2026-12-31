@@ -42,6 +42,9 @@ _EXHAUSTED_MARKERS = (
     "per day limit",
     "requests per day",
     "daily limit",
+    "not_found",
+    "404 not_found",
+    "no longer available",
 )
 
 # Remember models that hit daily/zero quota during this process so we skip them immediately.
