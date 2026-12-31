@@ -67,6 +67,19 @@ main img[src*="/public/logo.jpg"] {
   filter: drop-shadow(0 10px 28px rgba(124, 92, 255, 0.25));
 }
 
+/* Aesthetic centered tagline on the ChatGPT home screen without dismissing starters */
+main img[src*="/public/logo.jpg"] + *::before {
+  content: "What would you like to build today?";
+  display: block;
+  text-align: center;
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #ececec;
+  margin-bottom: 18px;
+  animation: aseFadeUp 0.55s ease-out both;
+}
+
 /* Centered ChatGPT-like reading width */
 #message-composer {
   max-width: 760px !important;
