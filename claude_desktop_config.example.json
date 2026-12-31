@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "artificial-software-engineer": {
+      "command": "C:\\Users\\Anant\\Desktop\\All Projects Btech\\ASE\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\Users\\Anant\\Desktop\\All Projects Btech\\ASE\\mcp_server.py"
+      ]
+    }
+  }
+}

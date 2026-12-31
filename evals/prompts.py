@@ -1,0 +1,36 @@
+"""Phase 3 eval dataset: 30 prompts with fixed, hand-checkable test expectations."""
+
+from __future__ import annotations
+
+EVAL_PROMPTS: list[dict] = [
+    {"id": "E01", "category": "calculator", "prompt": "Build a simple four-function calculator with clear button.", "checks": ["Has digits 0-9, +, -, *, /, =, C", "2 + 3 = displays 5", "Clear resets display to 0"]},
+    {"id": "E02", "category": "calculator", "prompt": "Build a tip calculator with bill amount, tip percentage, and split count.", "checks": ["Inputs for bill, tip %, people", "Displays tip amount and total per person", "Updates accurately for 100, 15%, 2 people"]},
+    {"id": "E03", "category": "calculator", "prompt": "Build a BMI calculator using height in cm and weight in kg.", "checks": ["Inputs for height and weight", "Calculates BMI value and category", "Handles invalid/empty inputs cleanly"]},
+    {"id": "E04", "category": "calculator", "prompt": "Build a loan EMI calculator with principal, annual interest rate, and tenure in months.", "checks": ["Three numeric inputs", "Displays monthly EMI and total interest", "Updates on calculate click"]},
+    {"id": "E05", "category": "calculator", "prompt": "Build a discount price calculator with original price and discount percent.", "checks": ["Inputs for price and discount %", "Shows final price and amount saved", "100 with 20% discount shows 80"]},
+    {"id": "E06", "category": "converter", "prompt": "Build a temperature converter between Celsius, Fahrenheit, and Kelvin.", "checks": ["Value input and unit selectors", "0 C converts to 32 F", "Swap or instant update works"]},
+    {"id": "E07", "category": "converter", "prompt": "Build a length converter between meters, kilometers, miles, and feet.", "checks": ["Input and from/to dropdowns", "1 km converts to 1000 m", "Rejects non-numeric text gracefully"]},
+    {"id": "E08", "category": "converter", "prompt": "Build a base converter between binary, decimal, and hexadecimal.", "checks": ["Input and base selector", "Decimal 10 shows binary 1010 and hex A", "Shows validation message for bad digits"]},
+    {"id": "E09", "category": "converter", "prompt": "Build a JSON formatter and validator tool.", "checks": ["Textarea for JSON input", "Format button pretty-prints valid JSON", "Invalid JSON shows error message"]},
+    {"id": "E10", "category": "converter", "prompt": "Build a markdown-to-HTML live previewer (headings, bold, italic, lists, code).", "checks": ["Textarea editor and preview pane", "Typing '# Hello' renders an H1", "Typing '**bold**' renders bold text"]},
+    {"id": "E11", "category": "productivity", "prompt": "Build a todo list app with add, toggle complete, delete, and filter (all/active/done).", "checks": ["Add new item updates list", "Clicking checkbox toggles complete", "Delete removes item; filters work"]},
+    {"id": "E12", "category": "productivity", "prompt": "Build a Pomodoro timer with 25 min work, 5 min break, start, pause, and reset.", "checks": ["Timer displays 25:00 initially", "Start counts down", "Pause stops and Reset restores 25:00"]},
+    {"id": "E13", "category": "productivity", "prompt": "Build a stopwatch with start, stop, reset, and lap times list.", "checks": ["Displays 00:00.00 initially", "Start increments time", "Lap records a timestamp; Reset clears"]},
+    {"id": "E14", "category": "productivity", "prompt": "Build a simple Kanban board with Todo, In Progress, and Done columns.", "checks": ["Three columns visible", "Add card into Todo", "Move button shifts card across columns"]},
+    {"id": "E15", "category": "productivity", "prompt": "Build a note-taking app with create, edit, delete, and search notes.", "checks": ["Create note adds to list", "Selecting note lets user edit", "Search filters visible notes"]},
+    {"id": "E16", "category": "productivity", "prompt": "Build a daily habit tracker with add habit, check off today, and streak count.", "checks": ["Add habit row", "Checking box updates progress", "Delete removes habit"]},
+    {"id": "E17", "category": "productivity", "prompt": "Build a simple expense tracker showing total income, expenses, and balance.", "checks": ["Add income and expense entries", "Balance equals income minus expense", "Delete entry updates totals"]},
+    {"id": "E18", "category": "productivity", "prompt": "Build a countdown timer where user enters minutes and seconds.", "checks": ["Minutes/seconds inputs", "Start counts down", "Shows finished message at zero"]},
+    {"id": "E19", "category": "game", "prompt": "Build a classic Snake game playable with arrow keys, score counter, and restart.", "checks": ["Canvas or grid visible", "Score starts at 0", "Restart resets score and state"]},
+    {"id": "E20", "category": "game", "prompt": "Build a Tic-Tac-Toe game for two players with win detection and reset.", "checks": ["3x3 board visible", "Alternates X and O", "Detects winner/draw and resets"]},
+    {"id": "E21", "category": "game", "prompt": "Build a memory card matching game with 4x4 grid, move counter, and reset.", "checks": ["16 cards visible", "Clicking flips cards and increments moves", "Reset reshuffles board"]},
+    {"id": "E22", "category": "game", "prompt": "Build a Rock Paper Scissors game against the computer with score tracking.", "checks": ["Three choice buttons visible", "Clicking shows round result", "Score counters increment"]},
+    {"id": "E23", "category": "game", "prompt": "Build a number guessing game (1-100) with higher/lower hints and attempt counter.", "checks": ["Input and Guess button", "Displays higher/lower hint", "Shows attempt count and Play Again"]},
+    {"id": "E24", "category": "game", "prompt": "Build a reaction time test game (wait for green, then click).", "checks": ["Start button begins waiting state", "Clicking records ms reaction time", "Too-early click shows warning"]},
+    {"id": "E25", "category": "utility", "prompt": "Build a password generator with length slider, character checkboxes, and copy button.", "checks": ["Length slider visible", "Generate creates password of chosen length", "Options toggle character sets"]},
+    {"id": "E26", "category": "utility", "prompt": "Build a word and character counter with reading time estimate.", "checks": ["Textarea visible", "Typing updates word/char/sentence counts", "Shows estimated reading time"]},
+    {"id": "E27", "category": "utility", "prompt": "Build a color palette generator with hex codes and click-to-copy.", "checks": ["Displays multiple color swatches", "Generate button updates hex codes", "Shows copied feedback message"]},
+    {"id": "E28", "category": "utility", "prompt": "Build a flashcard quiz app where user flips cards and moves next/previous.", "checks": ["Shows question side initially", "Flip reveals answer", "Next/Previous cycles cards"]},
+    {"id": "E29", "category": "utility", "prompt": "Build a simple quiz app with 5 multiple-choice questions and final score.", "checks": ["Shows question and options", "Selecting option advances or gives feedback", "Displays final score and Restart"]},
+    {"id": "E30", "category": "utility", "prompt": "Build a digital clock showing local time, date, and 12h/24h toggle.", "checks": ["Displays live time", "Shows current date", "Toggle switches between 12h and 24h"]},
+]

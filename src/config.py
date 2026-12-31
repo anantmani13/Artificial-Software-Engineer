@@ -1,0 +1,77 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Project root is one level above src/
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Load .env from project root if present
+load_dotenv(PROJECT_ROOT / ".env")
+
+DEFAULT_MODEL = "gemini-4-hydrogen"
+OUTPUTS_DIR = PROJECT_ROOT / "outputs"
+DATA_DIR = PROJECT_ROOT / "data"
+CHECKPOINT_DB = DATA_DIR / "checkpoints.sqlite"
+JOBS_DIR = DATA_DIR / "jobs"
+EVAL_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
+
+
+def get_model_name() -> str:
+    """Return the configured Gemini model name."""
+    return os.getenv("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def get_google_api_key() -> str:
+    """Return GOOGLE_API_KEY or raise a clear error if missing."""
+    api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+    if not api_key or api_key == "your_gemini_api_key_here":
+        raise RuntimeError(
+            "GOOGLE_API_KEY is not set. Copy .env.example to .env and add your Gemini API key."
+        )
+    return api_key
+
+
+def get_pinecone_api_key() -> str:
+    """Return PINECONE_API_KEY (or empty string if not configured)."""
+    key = os.getenv("PINECONE_API_KEY", "").strip()
+    if key == "your_pinecone_api_key_here":
+        return ""
+    return key
+
+
+def get_pinecone_index_name() -> str:
+    """Return the Pinecone index name."""
+    return os.getenv("PINECONE_INDEX_NAME", "ase-skill-memory").strip() or "ase-skill-memory"
+
+
+def get_pinecone_cloud() -> str:
+    return os.getenv("PINECONE_CLOUD", "aws").strip() or "aws"
+
+
+def get_pinecone_region() -> str:
+    return os.getenv("PINECONE_REGION", "us-east-1").strip() or "us-east-1"
+
+
+def get_rag_mode() -> str:
+    """Return RAG mode: 'none', 'basic', or 'crag_self_rag'."""
+    mode = os.getenv("RAG_MODE", "none").strip().lower()
+    return mode if mode in {"none", "basic", "crag_self_rag"} else "none"
+
+
+def is_critic_enabled() -> bool:
+    """Return True if the visual Critic agent is enabled."""
+    return os.getenv("ENABLE_CRITIC", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def get_max_debug_attempts() -> int:
+    """Return maximum Debugger retry attempts."""
+    raw = os.getenv("MAX_DEBUG_ATTEMPTS", "3").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 3

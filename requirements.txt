@@ -1,0 +1,22 @@
+# Core (Phase 1)
+langchain-google-genai>=2.1.0
+langgraph>=0.4.0
+pydantic>=2.7.0
+python-dotenv>=1.0.0
+tenacity>=9.0.0
+pytest>=8.0.0
+
+# Phase 2: Browser testing
+playwright>=1.48.0
+
+# Phase 4: Chainlit UI
+chainlit>=2.0.0
+
+# Phase 5: MCP server
+fastmcp>=2.0.0
+
+# Phase 6: Persistent SQLite checkpoints
+langgraph-checkpoint-sqlite>=2.0.0
+
+# Phase 7: Pinecone skill memory (vector store)
+pinecone>=5.0.0
