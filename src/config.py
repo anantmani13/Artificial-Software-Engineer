@@ -65,13 +65,13 @@ def get_pinecone_region() -> str:
 
 def get_rag_mode() -> str:
     """Return RAG mode: 'none', 'basic', or 'crag_self_rag'."""
-    mode = os.getenv("RAG_MODE", "none").strip().lower()
-    return mode if mode in {"none", "basic", "crag_self_rag"} else "none"
+    mode = os.getenv("RAG_MODE", "crag_self_rag").strip().lower()
+    return mode if mode in {"none", "basic", "crag_self_rag"} else "crag_self_rag"
 
 
 def is_critic_enabled() -> bool:
     """Return True if the visual Critic agent is enabled."""
-    return os.getenv("ENABLE_CRITIC", "false").strip().lower() in {"1", "true", "yes", "on"}
+    return os.getenv("ENABLE_CRITIC", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def get_thinking_level() -> str:
