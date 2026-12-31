@@ -43,8 +43,15 @@ class SkillStore(Protocol):
     def search_skills(self, query: str, top_k: int = 3) -> list[SkillDocument]: ...
 
 
+_EMBEDDINGS_UNAVAILABLE = False
+_STORE_SINGLETON: SkillStore | None = None
+
+
 def _embed_text(text: str, dim: int = DEFAULT_EMBEDDING_DIM) -> list[float]:
-    """Embed text using Gemini embeddings (falls back to deterministic hashing only if unavailable)."""
+    """Embed text using Gemini embeddings; remember failure so searches stay instant."""
+    global _EMBEDDINGS_UNAVAILABLE
+    if _EMBEDDINGS_UNAVAILABLE:
+        return _hash_embed(text, dim=dim)
     try:
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
@@ -54,7 +61,7 @@ def _embed_text(text: str, dim: int = DEFAULT_EMBEDDING_DIM) -> list[float]:
         )
         return embedder.embed_query(text)
     except Exception:
-        # Local deterministic fallback vector so unit tests / offline runs never crash
+        _EMBEDDINGS_UNAVAILABLE = True
         return _hash_embed(text, dim=dim)
 
 
@@ -189,10 +196,15 @@ class PineconeSkillStore:
 
 
 def get_skill_store() -> SkillStore:
-    """Return PineconeSkillStore when configured, otherwise InMemorySkillStore."""
+    """Return cached PineconeSkillStore when configured, otherwise InMemorySkillStore."""
+    global _STORE_SINGLETON
+    if _STORE_SINGLETON is not None:
+        return _STORE_SINGLETON
     if get_pinecone_api_key():
         try:
-            return PineconeSkillStore()
+            _STORE_SINGLETON = PineconeSkillStore()
+            return _STORE_SINGLETON
         except Exception:
-            return InMemorySkillStore()
-    return InMemorySkillStore()
+            pass
+    _STORE_SINGLETON = InMemorySkillStore()
+    return _STORE_SINGLETON
