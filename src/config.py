@@ -91,11 +91,11 @@ def get_thinking_level() -> str:
 
 def get_max_debug_attempts() -> int:
     """Return maximum Debugger retry attempts."""
-    raw = os.getenv("MAX_DEBUG_ATTEMPTS", "3").strip()
+    raw = os.getenv("MAX_DEBUG_ATTEMPTS", "1").strip()
     try:
         return max(1, int(raw))
     except ValueError:
-        return 3
+        return 1
 
 
 def get_database_url() -> str:

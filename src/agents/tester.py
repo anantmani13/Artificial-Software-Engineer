@@ -149,12 +149,20 @@ def run_browser_tests(
     )
 
 
+def _compact_html_for_tester(html_code: str, max_chars: int = 10000) -> str:
+    """Strip bulky inline <style> blocks so Tester selector mapping stays small and fast on Groq."""
+    import re
+
+    compact = re.sub(r"<style[^>]*>.*?</style>", "<style>/* omitted */</style>", html_code, flags=re.IGNORECASE | re.DOTALL)
+    return compact[:max_chars]
+
+
 def generate_test_specs(
     plan: AppPlan,
     html_code: str,
     llm: Any = None,
 ) -> tuple[list[BrowserTestSpec], dict[str, int]]:
-    """Ask Gemini to map the plan's acceptance tests onto concrete DOM selectors."""
+    """Ask LLM to map the plan's acceptance tests onto concrete DOM selectors."""
     model = llm or get_fast_llm()
     structured = model.with_structured_output(BrowserTestSuite, include_raw=True)
     messages = [
@@ -162,7 +170,7 @@ def generate_test_specs(
         HumanMessage(
             content=(
                 f"Acceptance tests:\n{plan.model_dump_json(indent=2)}\n\n"
-                f"HTML code:\n{html_code}"
+                f"HTML code:\n{_compact_html_for_tester(html_code)}"
             )
         ),
     ]

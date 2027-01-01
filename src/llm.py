@@ -87,7 +87,7 @@ def _create_chat_model(model_name: str, thinking_level: str) -> ChatGoogleGenera
     kwargs: dict[str, Any] = {
         "model": model_name,
         "google_api_key": get_google_api_key(),
-        "timeout": 60,
+        "timeout": 40,
         "max_retries": 1,
     }
     if "gemini-4" in model_name.lower():
@@ -143,9 +143,16 @@ class FallbackGeminiLLM:
                         continue
                 raise
 
+        if get_groq_api_key():
+            try:
+                print(f"  [llm] All Gemini models unavailable; falling back to Groq '{get_groq_model()}'", flush=True)
+                return call(_create_groq_model(get_groq_model(), ""))
+            except Exception as groq_exc:
+                last_exc = groq_exc
+
         if last_exc is not None:
             raise last_exc
-        raise RuntimeError("No Gemini models configured.")
+        raise RuntimeError("No LLM models configured.")
 
     def invoke(self, *args: Any, **kwargs: Any) -> Any:
         return self._run_with_fallback(lambda client: client.invoke(*args, **kwargs))
