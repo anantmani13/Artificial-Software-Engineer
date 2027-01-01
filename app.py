@@ -84,7 +84,19 @@ if get_database_url():
     def get_data_layer():
         from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 
-        return SQLAlchemyDataLayer(
+        class PersistentSQLAlchemyDataLayer(SQLAlchemyDataLayer):
+            async def create_step(self, step_dict):
+                # Keep top-level chat messages un-nested so resumed threads always display every reply.
+                if step_dict.get("type") in {"user_message", "assistant_message"}:
+                    step_dict = {**step_dict, "parentId": None}
+                return await super().create_step(step_dict)
+
+            async def update_step(self, step_dict):
+                if step_dict.get("type") in {"user_message", "assistant_message"}:
+                    step_dict = {**step_dict, "parentId": None}
+                return await super().update_step(step_dict)
+
+        return PersistentSQLAlchemyDataLayer(
             conninfo=get_database_url(),
             storage_provider=make_chainlit_storage_client(),
         )
