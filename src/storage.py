@@ -73,6 +73,20 @@ def get_supabase_storage_url(user_id: str, thread_id: str, filename: str) -> str
         return ""
 
 
+def download_app_artifact(user_id: str, thread_id: str, filename: str) -> bytes | None:
+    """Download a saved artifact (e.g. index.html) from Supabase Storage."""
+    if not is_cloud_storage_configured():
+        return None
+    bucket = get_supabase_bucket()
+    safe_user = (user_id or "anonymous").replace("@", "_at_").replace("/", "_")
+    remote_path = f"{safe_user}/{thread_id}/{filename}"
+    try:
+        data = _get_client().storage.from_(bucket).download(remote_path)
+        return bytes(data) if data else None
+    except Exception:
+        return None
+
+
 def make_chainlit_storage_client() -> Any:
     """Return a Chainlit BaseStorageClient backed by Supabase Storage (for persistent chat elements)."""
     if not is_cloud_storage_configured():

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import chainlit as cl
 from chainlit.input_widget import Select, Switch
+from chainlit.server import app as fastapi_app
+from fastapi.responses import HTMLResponse, Response
 from langgraph.types import Command
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -33,10 +35,35 @@ from src.graph import build_edit_graph, build_graph, resume_approval
 from src.llm import get_fast_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
 from src.storage import (
+    download_app_artifact,
     is_cloud_storage_configured,
     make_chainlit_storage_client,
     upload_app_artifact,
 )
+
+
+async def _serve_playable_app(user_id: str, thread_id: str, filename: str) -> Response:
+    """Serve saved HTML from Supabase Storage with text/html so users can actually play it."""
+    if ".." in user_id or ".." in thread_id or ".." in filename:
+        return Response("Invalid path", status_code=400)
+    data = await cl.make_async(download_app_artifact)(user_id, thread_id, filename)
+    if data is not None:
+        return HTMLResponse(content=data.decode("utf-8", errors="replace"))
+    return Response("App not found in cloud storage.", status_code=404)
+
+
+# Insert before Chainlit's catch-all route so /play/... always renders HTML instead of the SPA
+from fastapi.routing import APIRoute
+
+if not any(getattr(r, "path", "") == "/play/{user_id}/{thread_id}/{filename}" for r in fastapi_app.routes):
+    fastapi_app.routes.insert(
+        0,
+        APIRoute(
+            "/play/{user_id}/{thread_id}/{filename}",
+            _serve_playable_app,
+            methods=["GET"],
+        ),
+    )
 
 if is_oauth_configured():
 
@@ -270,7 +297,12 @@ async def _send_result(result: dict) -> None:
                 user_id, thread_id, Path(report.screenshot_path), "image/png"
             )
     if cloud_html_url:
-        lines.append(f"**Permanent Cloud Link:** [Open / Download Saved App]({cloud_html_url})")
+        safe_user = (user_id or "anonymous").replace("@", "_at_").replace("/", "_")
+        play_path = f"/play/{safe_user}/{thread_id}/{Path(output_path).name}"
+        lines.append(
+            f"**Play Live App:** [Open Playable App]({play_path}) · "
+            f"[Raw File]({cloud_html_url})"
+        )
 
     elements: list = []
     actions: list[cl.Action] = []
