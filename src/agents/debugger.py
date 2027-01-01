@@ -8,7 +8,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agents.coder import extract_html, save_html
-from src.llm import extract_token_usage, get_llm, invoke_with_retry, merge_token_usage
+from src.llm import extract_token_usage, get_fast_llm, get_llm, invoke_with_retry, merge_token_usage
 from src.state import AppPlan, BrowserTestReport, BuilderState
 
 DEBUGGER_SYSTEM_PROMPT = """You are the Debugger agent in an AI app builder.
@@ -38,7 +38,7 @@ def debugger_node(
         raise RuntimeError("Debugger requires both test_report and plan.")
 
     attempt = int(state.get("debug_attempts") or 0) + 1
-    model = llm or get_llm()
+    model = llm or (get_fast_llm() if state.get("fast_mode") else get_llm())
 
     failed_tests = [t for t in report.test_results if not t.passed]
     report_text = report.model_dump_json(indent=2)

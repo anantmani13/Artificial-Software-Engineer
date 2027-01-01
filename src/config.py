@@ -74,8 +74,13 @@ def get_pinecone_region() -> str:
 
 def get_rag_mode() -> str:
     """Return RAG mode: 'none', 'basic', 'crag', 'self_rag', or 'crag_self_rag'."""
-    mode = os.getenv("RAG_MODE", "basic").strip().lower()
-    return mode if mode in {"none", "basic", "crag", "self_rag", "crag_self_rag"} else "basic"
+    mode = os.getenv("RAG_MODE", "crag").strip().lower()
+    return mode if mode in {"none", "basic", "crag", "self_rag", "crag_self_rag"} else "crag"
+
+
+def is_fast_mode() -> bool:
+    """Return True to prefer Groq for Coder/Debugger (much faster when no image is attached)."""
+    return os.getenv("FAST_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def is_critic_enabled() -> bool:

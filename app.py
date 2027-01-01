@@ -29,6 +29,7 @@ from src.config import (
     get_rag_mode,
     get_thinking_level,
     is_critic_enabled,
+    is_fast_mode,
     is_oauth_configured,
 )
 from src.graph import build_edit_graph, build_graph, resume_approval
@@ -380,6 +381,7 @@ async def on_chat_resume(thread: dict) -> None:
     cl.user_session.set("config", config)
     cl.user_session.set("rag_mode", get_rag_mode())
     cl.user_session.set("enable_critic", is_critic_enabled())
+    cl.user_session.set("fast_mode", is_fast_mode())
     cl.user_session.set("app_mode", "Build App")
 
     state = graph.get_state(config)
@@ -400,6 +402,7 @@ async def on_chat_start() -> None:
     cl.user_session.set("phase", "idle")
     cl.user_session.set("rag_mode", rag_mode)
     cl.user_session.set("enable_critic", enable_critic)
+    cl.user_session.set("fast_mode", is_fast_mode())
     cl.user_session.set("app_mode", "Build App")
 
     await cl.ChatSettings(
@@ -417,6 +420,11 @@ async def on_chat_start() -> None:
                 initial_value=rag_mode,
             ),
             Switch(
+                id="fast_mode",
+                label="Fast Mode (Groq Coder ~10s)",
+                initial=is_fast_mode(),
+            ),
+            Switch(
                 id="enable_critic",
                 label="Enable Visual Critic Agent",
                 initial=enable_critic,
@@ -429,6 +437,7 @@ async def on_chat_start() -> None:
 async def on_settings_update(settings: dict) -> None:
     cl.user_session.set("app_mode", settings.get("app_mode", "Build App"))
     cl.user_session.set("rag_mode", settings.get("rag_mode", get_rag_mode()))
+    cl.user_session.set("fast_mode", bool(settings.get("fast_mode", is_fast_mode())))
     cl.user_session.set("enable_critic", bool(settings.get("enable_critic", False)))
 
 
@@ -506,6 +515,7 @@ async def on_message(message: cl.Message) -> None:
             "max_debug_attempts": get_max_debug_attempts(),
             "rag_mode": cl.user_session.get("rag_mode", get_rag_mode()),
             "enable_critic": bool(cl.user_session.get("enable_critic", is_critic_enabled())),
+            "fast_mode": bool(cl.user_session.get("fast_mode", is_fast_mode())),
             "critic_applied": False,
             "version": 1,
             "version_history": [
@@ -655,6 +665,7 @@ async def on_message(message: cl.Message) -> None:
                 "max_debug_attempts": get_max_debug_attempts(),
                 "rag_mode": cl.user_session.get("rag_mode", get_rag_mode()),
                 "enable_critic": bool(cl.user_session.get("enable_critic", is_critic_enabled())),
+                "fast_mode": bool(cl.user_session.get("fast_mode", is_fast_mode())),
                 "critic_applied": False,
                 "version": 0,
                 "version_history": [],

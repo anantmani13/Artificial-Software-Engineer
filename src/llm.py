@@ -87,8 +87,8 @@ def _create_chat_model(model_name: str, thinking_level: str) -> ChatGoogleGenera
     kwargs: dict[str, Any] = {
         "model": model_name,
         "google_api_key": get_google_api_key(),
-        "timeout": 40,
-        "max_retries": 1,
+        "timeout": 25,
+        "max_retries": 0,
     }
     if "gemini-4" in model_name.lower():
         kwargs["thinking_config"] = {"thinking_level": thinking_level}

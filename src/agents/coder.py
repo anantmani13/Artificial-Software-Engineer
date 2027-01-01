@@ -10,7 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agents.planner import sanitize_project_name
 from src.config import OUTPUTS_DIR
-from src.llm import extract_token_usage, get_llm, invoke_with_retry, merge_token_usage
+from src.llm import extract_token_usage, get_fast_llm, get_llm, invoke_with_retry, merge_token_usage
 from src.state import AppPlan, BuilderState, CriticReview
 
 CODER_SYSTEM_PROMPT = """You are the Coder agent in an AI app builder.
@@ -113,9 +113,10 @@ def coder_node(
     if plan is None:
         raise RuntimeError("Coder cannot run without an approved plan.")
 
-    model = llm or get_llm()
-    prompt_text = _build_coder_prompt(state, plan)
     ref_image_url = (state.get("reference_image_url") or "").strip()
+    use_fast = bool(state.get("fast_mode")) and not ref_image_url
+    model = llm or (get_fast_llm() if use_fast else get_llm())
+    prompt_text = _build_coder_prompt(state, plan)
     if ref_image_url:
         human_content: Any = [
             {

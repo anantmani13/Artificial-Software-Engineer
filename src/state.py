@@ -148,3 +148,6 @@ class BuilderState(TypedDict, total=False):
 
     # Multimodal UI mockup reference (Chainlit attachment)
     reference_image_url: str
+
+    # Speed preference: use Groq for Coder/Debugger when no image is attached
+    fast_mode: bool

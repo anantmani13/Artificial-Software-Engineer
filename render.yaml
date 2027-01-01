@@ -20,8 +20,12 @@ services:
       - key: THINKING_LEVEL
         value: MEDIUM
       - key: RAG_MODE
-        value: basic
+        value: crag
       - key: ENABLE_CRITIC
+        value: "false"
+      - key: MAX_DEBUG_ATTEMPTS
+        value: "1"
+      - key: FAST_MODE
         value: "false"
       - key: OAUTH_GITHUB_CLIENT_ID
         sync: false
