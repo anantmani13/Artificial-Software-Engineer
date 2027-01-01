@@ -32,7 +32,11 @@ from src.config import (
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.llm import get_fast_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
-from src.storage import is_cloud_storage_configured, upload_app_artifact
+from src.storage import (
+    is_cloud_storage_configured,
+    make_chainlit_storage_client,
+    upload_app_artifact,
+)
 
 if is_oauth_configured():
 
@@ -53,7 +57,10 @@ if get_database_url():
     def get_data_layer():
         from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 
-        return SQLAlchemyDataLayer(conninfo=get_database_url())
+        return SQLAlchemyDataLayer(
+            conninfo=get_database_url(),
+            storage_provider=make_chainlit_storage_client(),
+        )
 
 
 def _answer_from_retrieval(query: str, rag_mode: str) -> tuple[str, list[str]]:

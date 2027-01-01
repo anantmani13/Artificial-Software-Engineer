@@ -71,3 +71,51 @@ def get_supabase_storage_url(user_id: str, thread_id: str, filename: str) -> str
         return str(client.storage.from_(bucket).get_public_url(remote_path))
     except Exception:
         return ""
+
+
+def make_chainlit_storage_client() -> Any:
+    """Return a Chainlit BaseStorageClient backed by Supabase Storage (for persistent chat elements)."""
+    if not is_cloud_storage_configured():
+        return None
+
+    from chainlit.data.storage_clients.base import BaseStorageClient
+
+    class SupabaseChainlitStorageClient(BaseStorageClient):
+        def __init__(self) -> None:
+            self.bucket = get_supabase_bucket()
+
+        async def upload_file(
+            self,
+            object_key: str,
+            data: bytes | str,
+            mime: str = "application/octet-stream",
+            overwrite: bool = True,
+            content_disposition: str | None = None,
+        ) -> dict[str, Any]:
+            raw = data.encode("utf-8") if isinstance(data, str) else data
+            client = _get_client()
+            client.storage.from_(self.bucket).upload(
+                path=object_key,
+                file=raw,
+                file_options={
+                    "content-type": mime or "application/octet-stream",
+                    "upsert": "true" if overwrite else "false",
+                },
+            )
+            url = str(client.storage.from_(self.bucket).get_public_url(object_key))
+            return {"object_key": object_key, "url": url}
+
+        async def delete_file(self, object_key: str) -> bool:
+            try:
+                _get_client().storage.from_(self.bucket).remove([object_key])
+                return True
+            except Exception:
+                return False
+
+        async def get_read_url(self, object_key: str) -> str:
+            return str(_get_client().storage.from_(self.bucket).get_public_url(object_key))
+
+        async def close(self) -> None:
+            return None
+
+    return SupabaseChainlitStorageClient()
