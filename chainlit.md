@@ -1,3 +1,4 @@
+
 # Artificial Software Engineer
 
 Build complete, self-contained websites and web apps with a hybrid **Groq + Gemini 4** agent team.
@@ -12,5 +13,5 @@ Build complete, self-contained websites and web apps with a hybrid **Groq + Gemi
 ### Tips
 - **Settings icon:** toggle **Mode** (`Build App` vs `Ask / Retrieve Only`), **RAG Mode**, and **Visual Critic**
 - **Paperclip icon:** attach a `.txt`/`.md`/`.pdf` spec, an existing `.html` file to edit/fix, or a UI mockup screenshot (`.png`/`.jpg`)
-- **Commands:** `/search <question>` · `/apps` · `/versions` · `/restore <n>` · `/diff <v1> <v2>`
+- **Commands:** `/resume` · `/search <question>` · `/apps` · `/versions` · `/restore <n>` · `/diff <v1> <v2>`
 - **Persistence:** sign in with **GitHub** to save chat history in Supabase Postgres and generated apps (100 MB+) in Supabase Storage

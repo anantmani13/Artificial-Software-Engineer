@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import difflib
 import mimetypes
+import sqlite3
 import uuid
 import webbrowser
 from pathlib import Path
@@ -22,6 +23,7 @@ from src.agents.planner import sanitize_project_name
 from src.agents.retrieval import retrieval_node
 from src.checkpoints import get_checkpointer, list_versions, restore_version
 from src.config import (
+    CHECKPOINT_DB,
     OUTPUTS_DIR,
     get_database_url,
     get_max_debug_attempts,
@@ -32,6 +34,44 @@ from src.config import (
     is_fast_mode,
     is_oauth_configured,
 )
+
+
+def _find_unfinished_threads(graph, limit: int = 5) -> list[dict]:
+    """Return recent LangGraph checkpoint threads that have not finished yet."""
+    if not CHECKPOINT_DB.exists():
+        return []
+    conn = sqlite3.connect(str(CHECKPOINT_DB))
+    try:
+        rows = conn.execute(
+            "SELECT thread_id, MAX(rowid) AS last_id FROM checkpoints "
+            "GROUP BY thread_id ORDER BY last_id DESC LIMIT ?",
+            (limit * 3,),
+        ).fetchall()
+    except Exception:
+        return []
+    finally:
+        conn.close()
+
+    unfinished: list[dict] = []
+    for (tid, _) in rows:
+        try:
+            st = graph.get_state({"configurable": {"thread_id": str(tid)}})
+        except Exception:
+            continue
+        if st and st.next:
+            plan = st.values.get("plan") if st.values else None
+            title = plan.app_title if plan else (st.values.get("user_request", "Untitled App")[:50] if st.values else "Untitled App")
+            unfinished.append(
+                {
+                    "thread_id": str(tid),
+                    "title": title,
+                    "next_nodes": list(st.next),
+                    "awaiting_approval": "human_approval" in st.next,
+                }
+            )
+            if len(unfinished) >= limit:
+                break
+    return unfinished
 from src.graph import build_edit_graph, build_graph, resume_approval
 from src.llm import get_fast_llm, invoke_with_retry
 from src.state import AcceptanceTest, AppPlan
@@ -363,12 +403,16 @@ async def set_starters():
             label="Portfolio Website",
             message="Build a personal AI/ML engineer portfolio website with animated hero graphics, project cards with icons, dark/light toggle, and a contact form.",
         ),
+        cl.Starter(
+            label="Resume Unfinished Build",
+            message="/resume",
+        ),
     ]
 
 
 @cl.on_chat_resume
 async def on_chat_resume(thread: dict) -> None:
-    """Restore session state when a user reopens an old chat from history."""
+    """Restore session state when a user reopens an old chat and offer to resume unfinished builds."""
     thread_id = str(thread.get("id") or uuid.uuid4())
     checkpointer = get_checkpointer(persistent=True)
     graph = build_graph(checkpointer=checkpointer, enable_testing=True)
@@ -386,7 +430,27 @@ async def on_chat_resume(thread: dict) -> None:
 
     state = graph.get_state(config)
     has_html = bool(state and state.values and state.values.get("html_code"))
-    cl.user_session.set("phase", "built" if has_html else "idle")
+    if state and state.next:
+        plan = state.values.get("plan") if state.values else None
+        title = plan.app_title if plan else "this app"
+        next_step = ", ".join(state.next)
+        if "human_approval" in state.next:
+            cl.user_session.set("phase", "awaiting_approval")
+            actions = [
+                cl.Action(name="resume_build", payload={"thread_id": thread_id}, label="Approve & Build"),
+                cl.Action(name="revise_plan", payload={"ok": False}, label="Request Changes"),
+            ]
+        else:
+            cl.user_session.set("phase", "paused")
+            actions = [
+                cl.Action(name="resume_build", payload={"thread_id": thread_id}, label=f"Resume {title}"),
+            ]
+        await cl.Message(
+            content=f"**Unfinished build found:** `{title}` (paused at `{next_step}`). Click below to pick up right where it stopped!",
+            actions=actions,
+        ).send()
+    else:
+        cl.user_session.set("phase", "built" if has_html else "idle")
 
 
 @cl.on_chat_start
@@ -394,11 +458,12 @@ async def on_chat_start() -> None:
     checkpointer = get_checkpointer(persistent=True)
     rag_mode = get_rag_mode()
     enable_critic = is_critic_enabled()
+    session_thread_id = getattr(cl.context.session, "thread_id", None) or str(uuid.uuid4())
 
     cl.user_session.set("checkpointer", checkpointer)
     cl.user_session.set("graph", build_graph(checkpointer=checkpointer, enable_testing=True))
     cl.user_session.set("edit_graph", build_edit_graph(checkpointer=checkpointer))
-    cl.user_session.set("config", {"configurable": {"thread_id": str(uuid.uuid4())}})
+    cl.user_session.set("config", {"configurable": {"thread_id": str(session_thread_id)}})
     cl.user_session.set("phase", "idle")
     cl.user_session.set("rag_mode", rag_mode)
     cl.user_session.set("enable_critic", enable_critic)
@@ -439,6 +504,25 @@ async def on_settings_update(settings: dict) -> None:
     cl.user_session.set("rag_mode", settings.get("rag_mode", get_rag_mode()))
     cl.user_session.set("fast_mode", bool(settings.get("fast_mode", is_fast_mode())))
     cl.user_session.set("enable_critic", bool(settings.get("enable_critic", False)))
+
+
+@cl.action_callback("resume_build")
+async def on_resume_build(action: cl.Action) -> None:
+    await action.remove()
+    graph = cl.user_session.get("graph")
+    thread_id = (action.payload or {}).get("thread_id")
+    config = {"configurable": {"thread_id": str(thread_id)}} if thread_id else cl.user_session.get("config")
+    cl.user_session.set("config", config)
+
+    state = graph.get_state(config)
+    if not state or not state.next:
+        await cl.Message(content="This build is already finished or has no saved checkpoint.").send()
+        return
+
+    payload = Command(resume={"approved": True, "feedback": ""}) if "human_approval" in state.next else None
+    result = await _stream_graph_live(graph, payload, config)
+    cl.user_session.set("phase", "built")
+    await _send_result(result)
 
 
 @cl.action_callback("approve_plan")
@@ -549,6 +633,27 @@ async def on_message(message: cl.Message) -> None:
             answer, trace = await cl.make_async(_answer_from_retrieval)(query, rag_mode)
             step.output = "\n".join(trace) if trace else "No trace"
         await cl.Message(content=answer).send()
+        return
+
+    if text.lower() == "/resume":
+        items = _find_unfinished_threads(graph, limit=5)
+        if not items:
+            await cl.Message(content="No unfinished builds found — all saved builds completed!").send()
+            return
+        await cl.Message(content=f"### Unfinished Builds ({len(items)})").send()
+        for item in items:
+            stage = "Waiting for approval" if item["awaiting_approval"] else f"Stopped at `{', '.join(item['next_nodes'])}`"
+            actions = [
+                cl.Action(
+                    name="resume_build",
+                    payload={"thread_id": item["thread_id"]},
+                    label=f"Resume {item['title']}",
+                )
+            ]
+            await cl.Message(
+                content=f"**{item['title']}** — {stage}",
+                actions=actions,
+            ).send()
         return
 
     if text.lower() == "/apps":
@@ -665,6 +770,8 @@ async def on_message(message: cl.Message) -> None:
                 "max_debug_attempts": get_max_debug_attempts(),
                 "rag_mode": cl.user_session.get("rag_mode", get_rag_mode()),
                 "enable_critic": bool(cl.user_session.get("enable_critic", is_critic_enabled())),
+                "fast_mode": bool(cl.user_session.get("fast_mode", is_fast_mode())),
+
                 "fast_mode": bool(cl.user_session.get("fast_mode", is_fast_mode())),
                 "critic_applied": False,
                 "version": 0,
